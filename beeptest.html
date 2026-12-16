@@ -235,6 +235,25 @@
   .load-team:active{background:var(--white);color:var(--black);}
   .load-team:disabled{opacity:.5;}
 
+  /* ---- Gemeinsame Testung / Sitzung ---- */
+  .sess-btns{display:flex;gap:8px;}
+  .sess-btns .load-team{flex:1;padding:12px 0;}
+  .sess-join{flex:1;padding:12px 0;border:2px solid var(--black);border-radius:10px;background:var(--white);color:var(--black);font-weight:700;font-family:inherit;font-size:14px;cursor:pointer;}
+  .sess-join:active{background:var(--black);color:var(--white);}
+  .sess-live{display:flex;align-items:center;gap:14px;margin-bottom:10px;}
+  .sess-code-lbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
+  .sess-code{font-size:30px;font-weight:800;letter-spacing:.14em;line-height:1;}
+  .sess-meta{flex:1;font-size:14px;font-weight:600;}
+  .sess-toggle{display:flex;align-items:center;gap:8px;font-size:14px;margin:4px 0 12px;cursor:pointer;}
+  .sess-toggle input{width:18px;height:18px;-webkit-appearance:auto;appearance:auto;}
+  .sess-leave{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--muted);font-weight:600;font-family:inherit;font-size:13px;cursor:pointer;}
+  .idx.claim{cursor:pointer;border:1.5px solid var(--line);background:var(--white);color:var(--muted);font-weight:700;}
+  .idx.claim.mine{border-color:var(--black);background:var(--black);color:var(--white);}
+  .idx.claim.other{cursor:default;background:var(--grey);color:var(--muted);}
+  .athlete.claimed-other{opacity:.5;}
+  .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);background:var(--black);color:var(--white);padding:11px 18px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:1000;max-width:88vw;text-align:center;}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
   /* ---- Export bar ---- */
   .exportbar{
     position:fixed;left:0;right:0;bottom:0;
@@ -336,10 +355,36 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.3</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.4</span></div>
 </header>
 
 <div class="wrap">
+
+  <!-- Gemeinsame Testung (Parallel-Betrieb mehrerer Trainer) -->
+  <div class="card" id="sessionCard">
+    <div id="sessIdle">
+      <h2 style="margin-top:0;">Gemeinsame Testung</h2>
+      <div class="hint" style="text-align:left;margin-bottom:10px;">Mehrere Trainer, ein Testtermin: Testung starten und den Code teilen – oder mit Code einklinken. Jeder übernimmt seine Spieler per Tipp auf die Nummer.</div>
+      <div class="sess-btns">
+        <button type="button" id="startSessBtn" class="load-team">▶ Testung starten</button>
+        <button type="button" id="joinSessBtn" class="sess-join">⇲ Einklinken</button>
+      </div>
+    </div>
+    <div id="sessActive" hidden>
+      <div class="sess-live">
+        <div>
+          <div class="sess-code-lbl">Sitzungscode</div>
+          <div class="sess-code" id="sessCodeVal">—</div>
+        </div>
+        <div class="sess-meta">
+          <div id="sessWho">—</div>
+          <div id="sessCount" class="hint" style="text-align:left;margin:0;"></div>
+        </div>
+      </div>
+      <label class="sess-toggle"><input type="checkbox" id="onlyMineCb"> nur meine Spieler zeigen</label>
+      <button type="button" id="leaveSessBtn" class="sess-leave">Sitzung verlassen</button>
+    </div>
+  </div>
 
   <!-- Bedingungen -->
   <div class="card">
@@ -448,6 +493,26 @@
   </div>
 </div>
 
+<!-- Sitzungs-Modal (Starten / Einklinken) -->
+<div id="sessModal" class="modal-ov" hidden>
+  <div class="modal">
+    <div class="modal-title" id="sessModalTitle">Testung starten</div>
+    <div class="field" id="sessJoinCodeWrap" style="text-align:left;margin-bottom:12px;" hidden>
+      <label for="sessJoinCode">Sitzungscode</label>
+      <input id="sessJoinCode" type="text" inputmode="numeric" maxlength="6" placeholder="z. B. 1234" autocomplete="off">
+    </div>
+    <div class="field" style="text-align:left;margin-bottom:12px;">
+      <label for="sessName">Dein Name</label>
+      <input id="sessName" type="text" placeholder="Vor- und Nachname" autocomplete="off">
+    </div>
+    <div id="sessModalStatus" class="modal-msg" style="margin-bottom:12px;"></div>
+    <div class="modal-actions">
+      <button id="sessModalCancel" class="m-cancel">Abbrechen</button>
+      <button id="sessModalOk" class="m-ok">Starten</button>
+    </div>
+  </div>
+</div>
+
 <!-- Abbruch-Modal (Notiz) -->
 <div id="abortModal" class="modal-ov" hidden>
   <div class="modal">
@@ -496,8 +561,170 @@
   // Zentrale Athleten-Fabrik (playerId verknüpft mit der Team-App; null = Gast)
   function newAthlete(o){
     o = o || {};
-    return { id: ++seq, playerId: o.playerId || null, name: o.name || '', team: o.team || '',
-             value: START, finished: false, aborted: false, abortNote: '' };
+    return { id: ++seq, key: o.key || null, playerId: o.playerId || null, name: o.name || '', team: o.team || '',
+             value: START, finished: false, aborted: false, abortNote: '', claimedBy: '' };
+  }
+
+  // ===== Gemeinsame Testung (Firestore-Sitzung, Live-Sync) =====
+  var sess = null;        // null = Solo. Sonst {code, myName, lead:bool, onlyMine:bool}
+  var sessRef = null;     // Firestore-Dokument-Referenz
+  var sessUnsub = null;   // onSnapshot-Abmelder
+  var sessMode = 'start'; // 'start' | 'join' (für das Modal)
+
+  function toast(msg){
+    var t = $('toast');
+    if(!t){ t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove('show'); }, 2600);
+  }
+
+  function openSessModal(mode){
+    sessMode = mode;
+    $('sessModalTitle').textContent = mode === 'start' ? 'Testung starten' : 'In Testung einklinken';
+    $('sessJoinCodeWrap').hidden = (mode !== 'join');
+    $('sessModalOk').textContent = mode === 'start' ? 'Starten' : 'Einklinken';
+    $('sessModalStatus').textContent = '';
+    $('sessName').value = (sess && sess.myName) || lead || '';
+    $('sessJoinCode').value = '';
+    $('sessModal').hidden = false;
+    setTimeout(function(){ (mode === 'join' ? $('sessJoinCode') : $('sessName')).focus(); }, 50);
+  }
+  function closeSessModal(){ $('sessModal').hidden = true; }
+  function sessModalOk(){ if(sessMode === 'start') doStartSession(); else doJoinSession(); }
+
+  function pickCode(cb, tries){
+    tries = tries || 0;
+    var code = String(Math.floor(1000 + Math.random() * 9000));
+    if(tries >= 5){ cb(code); return; }
+    fbDb.collection('beepSessions').doc(code).get().then(function(d){
+      if(d.exists && (d.data() || {}).status === 'live') pickCode(cb, tries + 1);
+      else cb(code);
+    }).catch(function(){ cb(code); });
+  }
+
+  function athleteToEntry(a){
+    return { playerId: a.playerId || null, name: a.name || '', value: a.value,
+             finished: !!a.finished, aborted: !!a.aborted, abortNote: a.abortNote || '',
+             claimedBy: a.claimedBy || '' };
+  }
+
+  function doStartSession(){
+    if(!fbDb){ $('sessModalStatus').textContent = 'Firestore nicht verfügbar.'; return; }
+    var name = $('sessName').value.trim();
+    if(!name){ $('sessModalStatus').textContent = 'Bitte deinen Namen eingeben.'; return; }
+    if(!athletes.length){ $('sessModalStatus').textContent = 'Erst ein Team laden oder Athleten anlegen.'; return; }
+    $('sessModalStatus').textContent = 'Starte …';
+    var m = meta();
+    var map = {};
+    athletes.forEach(function(a){
+      var key = a.playerId || ('g' + a.id + Math.floor(Math.random() * 1000));
+      a.key = key;
+      map[key] = athleteToEntry(a);
+    });
+    pickCode(function(code){
+      var rec = { code: code, team: m.team || '', teamId: ($('teamSel').value || ''),
+                  date: m.date || '', time: m.time || '', temp: m.temp || '', notes: m.notes || '',
+                  lead: name, status: 'live', athletes: map };
+      if(firebase.firestore.FieldValue) rec.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      fbDb.collection('beepSessions').doc(code).set(rec).then(function(){
+        lead = name;
+        enterSession(code, name, true);
+        closeSessModal();
+        toast('Testung gestartet · Code ' + code);
+      }).catch(function(e){ $('sessModalStatus').textContent = 'Fehler: ' + ((e && e.code) || e); });
+    });
+  }
+
+  function doJoinSession(){
+    if(!fbDb){ $('sessModalStatus').textContent = 'Firestore nicht verfügbar.'; return; }
+    var code = $('sessJoinCode').value.trim();
+    var name = $('sessName').value.trim();
+    if(!/^\d{3,6}$/.test(code)){ $('sessModalStatus').textContent = 'Bitte gültigen Code eingeben.'; return; }
+    if(!name){ $('sessModalStatus').textContent = 'Bitte deinen Namen eingeben.'; return; }
+    $('sessModalStatus').textContent = 'Suche Sitzung …';
+    fbDb.collection('beepSessions').doc(code).get().then(function(d){
+      if(!d.exists){ $('sessModalStatus').textContent = 'Keine Sitzung mit diesem Code.'; return; }
+      if((d.data() || {}).status !== 'live'){ $('sessModalStatus').textContent = 'Diese Testung ist bereits abgeschlossen.'; return; }
+      lead = (d.data() || {}).lead || '';
+      enterSession(code, name, false);
+      closeSessModal();
+      toast('Eingeklinkt in Sitzung ' + code);
+    }).catch(function(e){ $('sessModalStatus').textContent = 'Fehler: ' + ((e && e.code) || e); });
+  }
+
+  function enterSession(code, name, isLead){
+    sess = { code: code, myName: name, lead: !!isLead, onlyMine: !isLead };
+    sessRef = fbDb.collection('beepSessions').doc(code);
+    $('onlyMineCb').checked = sess.onlyMine;
+    if(sessUnsub) sessUnsub();
+    sessUnsub = sessRef.onSnapshot(onSessSnap, function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
+    $('loadTeamBtn').disabled = true;  // Team-Wechsel während laufender Sitzung sperren
+    updateSessionBar();
+  }
+
+  function leaveSession(silent){
+    if(sessUnsub){ sessUnsub(); sessUnsub = null; }
+    sess = null; sessRef = null;
+    if($('loadTeamBtn')) $('loadTeamBtn').disabled = false;
+    updateSessionBar();
+    render();
+    if(!silent) toast('Sitzung verlassen.');
+  }
+
+  function applyMetaFields(d){
+    if(d.date){ var p = d.date.split('.'); if(p.length === 3) $('gDate').value = p[2] + '-' + p[1] + '-' + p[0]; }
+    if(d.time != null) $('gTime').value = d.time;
+    if(d.temp != null) $('gTemp').value = d.temp;
+    if(d.notes != null) $('gNotes').value = d.notes;
+    updateCondSummary();
+  }
+
+  function onSessSnap(doc){
+    if(!doc.exists){ toast('Sitzung wurde beendet.'); leaveSession(true); return; }
+    var d = doc.data() || {};
+    if(d.team != null) $('gTeam').value = d.team;
+    applyMetaFields(d);
+    lead = d.lead || lead;
+    var map = d.athletes || {};
+    athletes = Object.keys(map).map(function(k){
+      var a = map[k] || {};
+      return { id: ++seq, key: k, playerId: a.playerId || null, name: a.name || '', team: d.team || '',
+               value: (typeof a.value === 'number' ? a.value : START), finished: !!a.finished,
+               aborted: !!a.aborted, abortNote: a.abortNote || '', claimedBy: a.claimedBy || '' };
+    }).sort(function(x, y){ return (x.name || '').localeCompare(y.name || ''); });
+    render();
+    updateSessionBar();
+    if(d.status === 'done'){ $('sessWho').textContent += ' · abgeschlossen'; }
+  }
+
+  function sessionPatch(a, patch){
+    if(!sess || !sessRef || !a || !a.key) return;
+    var fp = {};
+    Object.keys(patch).forEach(function(k){ fp['athletes.' + a.key + '.' + k] = patch[k]; });
+    sessRef.update(fp).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
+  }
+  function sessionAddAthlete(a){
+    if(!sess || !sessRef || !a.key) return;
+    var u = {}; u['athletes.' + a.key] = athleteToEntry(a);
+    sessRef.update(u).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
+  }
+  function sessionRemoveAthlete(a){
+    if(!sess || !sessRef || !a.key) return;
+    var u = {}; u['athletes.' + a.key] = firebase.firestore.FieldValue.delete();
+    sessRef.update(u).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
+  }
+
+  function updateSessionBar(){
+    var active = !!sess;
+    $('sessIdle').hidden = active;
+    $('sessActive').hidden = !active;
+    if(active){
+      $('sessCodeVal').textContent = sess.code;
+      $('sessWho').textContent = (sess.lead ? 'Testleiter: ' : 'Trainer: ') + sess.myName;
+      var mine = athletes.filter(function(a){ return a.claimedBy === sess.myName; }).length;
+      var done = athletes.filter(function(a){ return a.finished || a.aborted; }).length;
+      $('sessCount').textContent = athletes.length + ' Spieler · ' + mine + ' von dir · ' + done + ' fertig';
+    }
   }
 
   // ---- Athleten-Rendering ----
@@ -505,10 +732,23 @@
     var box = $('athletes');
     box.innerHTML = '';
     athletes.forEach(function(a, i){
-      var locked = a.finished || a.aborted;
+      var otherClaim = !!(sess && a.claimedBy && a.claimedBy !== sess.myName);
+      if(sess && sess.onlyMine && otherClaim) return; // fremde Spieler ausblenden
+      var locked = a.finished || a.aborted || otherClaim;
       var cls = a.aborted ? ' aborted' : (a.finished ? ' finished' : '');
+      if(otherClaim) cls += ' claimed-other';
       var finBtn = a.aborted ? '⛔' : (a.finished ? '✓' : '🏁');
       var finCls = (a.finished || a.aborted) ? ' active' : '';
+
+      // Übernahme-Chip (nur in Sitzung): die Nummer wird tippbar
+      var idxCell;
+      if(sess){
+        if(!a.claimedBy) idxCell = '<button class="idx claim" title="Spieler übernehmen">🙋</button>';
+        else if(a.claimedBy === sess.myName) idxCell = '<button class="idx claim mine" title="freigeben">★</button>';
+        else idxCell = '<span class="idx claim other" title="übernommen von '+escAttr(a.claimedBy)+'">'+escHtml((a.claimedBy[0]||'?').toUpperCase())+'</span>';
+      } else {
+        idxCell = '<span class="idx">'+(i+1)+'</span>';
+      }
 
       var wrap = document.createElement('div');
       wrap.className = 'athlete-wrap';
@@ -518,31 +758,49 @@
           '<button class="swipe-del" title="Löschen">🗑 Löschen</button>'+
         '</div>'+
         '<div class="athlete'+cls+'">'+
-          '<span class="idx">'+(i+1)+'</span>'+
+          idxCell+
           '<input class="name" type="text" placeholder="Name" value="'+escAttr(a.name)+'">'+
           '<button class="btn minus" aria-label="minus"'+(locked?' disabled':'')+'>−</button>'+
           '<span class="val num">'+fmt(a.value)+'</span>'+
           '<button class="btn plus" aria-label="plus"'+(locked?' disabled':'')+'>+</button>'+
-          '<button class="btn finish'+finCls+'" aria-label="abschliessen" title="Test abschliessen">'+finBtn+'</button>'+
+          '<button class="btn finish'+finCls+'" aria-label="abschliessen"'+(otherClaim?' disabled':'')+' title="Test abschliessen">'+finBtn+'</button>'+
         '</div>';
 
       var el = wrap.querySelector('.athlete');
 
-      el.querySelector('.name').addEventListener('input', function(e){ a.name = e.target.value; });
+      var nameEl = el.querySelector('.name');
+      nameEl.addEventListener('input', function(e){ a.name = e.target.value; });
+      nameEl.addEventListener('change', function(e){ a.name = e.target.value.trim(); if(sess) sessionPatch(a, {name: a.name}); });
+
+      var claimEl = el.querySelector('.idx.claim');
+      if(claimEl){
+        claimEl.addEventListener('click', function(){
+          if(!sess || otherClaim) return;
+          var nv = (a.claimedBy === sess.myName) ? '' : sess.myName;
+          a.claimedBy = nv;
+          sessionPatch(a, {claimedBy: nv});
+          render();
+        });
+      }
+
       el.querySelector('.plus').addEventListener('click', function(){
-        if(a.finished || a.aborted) return;
+        if(a.finished || a.aborted || otherClaim) return;
         a.value = Math.round((a.value + STEP) * 10) / 10;
         updateVal(el, a);
+        if(sess) sessionPatch(a, {value: a.value});
       });
       el.querySelector('.minus').addEventListener('click', function(){
-        if(a.finished || a.aborted) return;
+        if(a.finished || a.aborted || otherClaim) return;
         a.value = Math.round((a.value - STEP) * 10) / 10; // keine Untergrenze
         updateVal(el, a);
+        if(sess) sessionPatch(a, {value: a.value});
       });
       el.querySelector('.finish').addEventListener('click', function(){
+        if(otherClaim) return;
         // Abschliessen schaltet um; hebt einen Abbruch auf
         a.aborted = false; a.abortNote = '';
         a.finished = !a.finished;
+        if(sess) sessionPatch(a, {finished: a.finished, aborted: false, abortNote: ''});
         render();
       });
       wrap.querySelector('.swipe-abort').addEventListener('click', function(){
@@ -555,6 +813,7 @@
       attachSwipe(wrap, el);
       box.appendChild(wrap);
     });
+    if(sess) updateSessionBar();
   }
 
   function updateVal(el, a){
@@ -614,6 +873,7 @@
       danger:true
     }).then(function(ok){
       if(ok){
+        if(sess) sessionRemoveAthlete(a);
         athletes = athletes.filter(function(x){ return x.id !== a.id; });
         render();
       } else {
@@ -637,13 +897,22 @@
     abortTarget.aborted = true;
     abortTarget.finished = false;
     abortTarget.abortNote = $('mAbortNote').value.trim();
+    if(sess) sessionPatch(abortTarget, {aborted: true, finished: false, abortNote: abortTarget.abortNote});
     $('abortModal').hidden = true;
     abortTarget = null;
     render();
   }
 
   function addAthlete(){
-    athletes.push(newAthlete());
+    var a = newAthlete();
+    if(sess){
+      a.key = 'g' + a.id + Math.floor(Math.random() * 1000);
+      a.claimedBy = sess.myName;
+      athletes.push(a);
+      sessionAddAthlete(a);
+    } else {
+      athletes.push(a);
+    }
     render();
     // Fokus auf neues Namensfeld
     var inputs = document.querySelectorAll('.athlete .name');
@@ -685,6 +954,7 @@
 
   function loadTeamRoster(){
     if(!fbDb){ $('teamLoadStatus').textContent = 'Firestore nicht verfügbar.'; return; }
+    if(sess){ $('teamLoadStatus').textContent = 'Während einer laufenden Sitzung kein Team-Wechsel – erst Sitzung verlassen.'; return; }
     var sel = $('teamSel');
     var teamId = sel.value;
     if(!teamId){ $('teamLoadStatus').textContent = 'Bitte zuerst eine Mannschaft wählen.'; return; }
@@ -727,6 +997,7 @@
 
   // ---- Zurücksetzen (auf 0 / neuer Test) ----
   function resetApp(){
+    if(sess) leaveSession(true);
     athletes = [];
     for(var i=0;i<5;i++){ athletes.push(newAthlete()); }
     lead = ''; helpers = '';
@@ -1160,6 +1431,16 @@
   $('addBtn').addEventListener('click', addAthlete);
   $('loadTeamBtn').addEventListener('click', loadTeamRoster);
   fbLoadTeams();
+
+  // Gemeinsame Testung (Sitzung)
+  $('startSessBtn').addEventListener('click', function(){ openSessModal('start'); });
+  $('joinSessBtn').addEventListener('click', function(){ openSessModal('join'); });
+  $('leaveSessBtn').addEventListener('click', function(){ leaveSession(false); });
+  $('sessModalOk').addEventListener('click', sessModalOk);
+  $('sessModalCancel').addEventListener('click', closeSessModal);
+  $('sessModal').addEventListener('click', function(e){ if(e.target === this) closeSessModal(); });
+  $('onlyMineCb').addEventListener('change', function(){ if(sess){ sess.onlyMine = this.checked; render(); } });
+  updateSessionBar();
   $('pdfBtn').addEventListener('click', exportPDF);
   $('csvBtn').addEventListener('click', exportCSV);
   $('saveBtn').addEventListener('click', openSaveModal);
