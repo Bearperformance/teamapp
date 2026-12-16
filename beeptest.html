@@ -355,7 +355,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.4</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.5</span></div>
 </header>
 
 <div class="wrap">
@@ -685,6 +685,7 @@
     if(d.team != null) $('gTeam').value = d.team;
     applyMetaFields(d);
     lead = d.lead || lead;
+    if(sess) sess.teamId = d.teamId || sess.teamId;
     var map = d.athletes || {};
     athletes = Object.keys(map).map(function(k){
       var a = map[k] || {};
@@ -1020,6 +1021,7 @@
   // ---- Test speichern (Testleiter/Gehilfen abfragen -> Firestore) ----
   function openSaveModal(){
     if(!validate()) return;
+    if(sess && !sess.lead){ alert('Nur der Testleiter schließt die Testung ab und speichert.'); return; }
     var offen = athletes.filter(function(a){ return !a.finished && !a.aborted; });
     if(offen.length){
       alert('Bitte zuerst ALLE Athleten abschließen (🏁) oder auf Abbruch setzen (nach links wischen).\n\nNoch offen: '+offen.length+' von '+athletes.length+'.');
@@ -1042,7 +1044,8 @@
     var m = meta();
     var rec = {
       title: '20m Shuttle Beep Run Test',
-      team: m.team || '', date: m.date || '', time: m.time || '',
+      team: m.team || '', teamId: (sess && sess.teamId) || $('teamSel').value || '',
+      date: m.date || '', dateISO: $('gDate').value || '', time: m.time || '',
       temp: m.temp || '', notes: m.notes || '',
       lead: lead, helpers: helpers,
       athletes: athletes.map(function(a){
@@ -1068,7 +1071,17 @@
       try {
         if(firebase.firestore.FieldValue){ rec.createdAt = firebase.firestore.FieldValue.serverTimestamp(); }
         fbDb.collection('beeptests').add(rec)
-          .then(function(){ done('ok'); })
+          .then(function(ref){
+            var testId = ref.id;
+            $('saveStatus').textContent = 'Erstelle Spieler-Einträge & Report …';
+            return writeBeepResults(testId, rec).then(function(){
+              if(sess && sess.lead && sessRef){ sessRef.update({status:'done'}).catch(function(){}); }
+              gatherReport({fetchPrev:true, testId:testId}, function(R){
+                try { renderReportPDF(R); } catch(e){ /* Report-Fehler darf das Speichern nicht blockieren */ }
+                done('ok');
+              });
+            });
+          })
           .catch(function(){
             $('saveStatus').textContent = 'Firestore nicht erreichbar — lokal im Verlauf gespeichert.';
             setTimeout(function(){ done('local'); }, 900);
@@ -1149,7 +1162,7 @@
         btn.addEventListener('click', function(){
           var rec = archiveRecords[+btn.getAttribute('data-i')];
           var d = recordData(rec);
-          if(btn.getAttribute('data-k')==='pdf') buildPDF(d); else buildCSV(d);
+          if(btn.getAttribute('data-k')==='pdf') renderReportPDF(recordToReport(rec)); else buildCSV(d);
         });
       });
       body.appendChild(el);
@@ -1286,62 +1299,132 @@
       message:'PDF-Datei jetzt erzeugen?',
       confirm:'PDF erstellen',
       confirm2:'Wirklich erstellen — nochmal tippen'
-    }).then(function(ok){ if(ok) buildPDF(liveData()); });
+    }).then(function(ok){ if(ok) gatherReport({fetchPrev:true}, function(R){ renderReportPDF(R); }); });
   }
-  function buildPDF(m){
+  // ===== Report-Daten sammeln =====
+  function computeStats(list){
+    var vals = list.filter(function(a){ return !a.aborted && typeof a.value === 'number'; }).map(function(a){ return a.value; });
+    if(!vals.length){ return { min:null, max:null, mean:null, n:0 }; }
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    var mean = vals.reduce(function(s,v){ return s+v; }, 0) / vals.length;
+    return { min:min, max:max, mean:Math.round(mean*10)/10, n:vals.length };
+  }
+
+  function recordToReport(rec){
+    var list = (rec.athletes||[]).map(function(a){
+      var st = a.aborted ? 'Abbruch' : (a.finished ? 'Abgeschlossen' : 'offen');
+      var val = (typeof a.value === 'number') ? a.value : (parseFloat(String(a.speed||'0').replace(',','.')) || 0);
+      return { name:(a.name||'').trim()||'—', value:val, speed:a.speed||fmt(val), status:st,
+               aborted:!!a.aborted, note:a.aborted?(a.abortNote||''):'', playerId:a.playerId||null,
+               prevValue:null, prevDateDE:'' };
+    });
+    return { team:rec.team||'', date:rec.date||'', time:rec.time||'', temp:rec.temp||'', notes:rec.notes||'',
+             lead:rec.lead||'', helpers:rec.helpers||'', athletes:list, stats:computeStats(list) };
+  }
+
+  function gatherReport(opts, cb){
+    opts = opts || {};
+    var m = meta();
+    var list = athletes.map(function(a){
+      return { name:a.name.trim()||'—', value:a.value, speed:fmt(a.value), status:statusOf(a),
+               aborted:!!a.aborted, note:a.aborted?(a.abortNote||''):'', playerId:a.playerId||null,
+               prevValue:null, prevDateDE:'' };
+    });
+    var R = { team:m.team, date:m.date, time:m.time, temp:m.temp, notes:m.notes, lead:m.lead, helpers:m.helpers,
+              athletes:list, stats:computeStats(list), _testId:opts.testId||null };
+    if(!opts.fetchPrev || !fbDb){ cb(R); return; }
+    var withId = list.filter(function(a){ return a.playerId; });
+    if(!withId.length){ cb(R); return; }
+    var pending = withId.length;
+    withId.forEach(function(a){
+      fbDb.collection('beepResults').where('playerId','==',a.playerId).get()
+        .then(function(qs){
+          var recs = []; qs.forEach(function(d){ var x = d.data(); if(x) recs.push(x); });
+          recs.sort(function(p,q){ return String(q.savedAt||'').localeCompare(String(p.savedAt||'')); });
+          var prev = null;
+          for(var i=0;i<recs.length;i++){ if(recs[i].testId !== R._testId){ prev = recs[i]; break; } }
+          if(prev){ a.prevValue = (typeof prev.value === 'number' ? prev.value : null); a.prevDateDE = prev.dateDE || prev.date || ''; }
+        })
+        .catch(function(){})
+        .then(function(){ if(--pending === 0) cb(R); });
+    });
+  }
+
+  // Je Spieler mit playerId einen beepResults-Eintrag schreiben (für Team-App-Profil-Historie)
+  function writeBeepResults(testId, rec){
+    if(!fbDb) return Promise.resolve();
+    var dISO = $('gDate').value || '';
+    var teamId = (sess && sess.teamId) || $('teamSel').value || '';
+    var batch = fbDb.batch(), n = 0;
+    athletes.forEach(function(a){
+      if(!a.playerId) return;
+      var ref = fbDb.collection('beepResults').doc(a.playerId + '_' + testId);
+      var entry = { playerId:a.playerId, playerName:a.name.trim(), team:rec.team||'', teamId:teamId,
+                    dateISO:dISO, dateDE:rec.date||'', value:a.value, speed:fmt(a.value),
+                    status:statusOf(a), aborted:!!a.aborted, abortNote:a.aborted?(a.abortNote||''):'',
+                    testId:testId, lead:rec.lead||'', savedAt:rec.savedAt||new Date().toISOString() };
+      if(firebase.firestore.FieldValue) entry.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      batch.set(ref, entry); n++;
+    });
+    if(!n) return Promise.resolve();
+    return batch.commit();
+  }
+
+  // ===== Report (Gesamt-PDF: Übersicht + Einzelseiten) =====
+  function footer(doc, pw, ph){
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(120);
+    doc.text('Bear Performance — erstellt am '+ nowStamp(), pw/2, ph-8, {align:'center'});
+    doc.setTextColor(0);
+  }
+
+  function renderReportPDF(R){
     var jsPDF = window.jspdf.jsPDF;
     var doc = new jsPDF({unit:'mm', format:'a4'});
     var pw = doc.internal.pageSize.getWidth();
+    var ph = doc.internal.pageSize.getHeight();
     var ML = 15;
     var y = 14;
 
-    // Logo (schwarz, auf weiß)
     if(logoData){
       var lw = 50, lh = lw * (750/1920);
-      doc.addImage(logoData, 'PNG', (pw-lw)/2, y, lw, lh);
-      y += lh + 6;
-    } else {
-      y += 4;
-    }
+      doc.addImage(logoData, 'PNG', (pw-lw)/2, y, lw, lh); y += lh + 6;
+    } else { y += 4; }
 
-    doc.setFont('helvetica','bold');
-    doc.setFontSize(15);
-    doc.setTextColor(0,0,0);
-    doc.text('20m Shuttle Beep Run Test', pw/2, y, {align:'center'});
-    y += 9;
+    doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(0,0,0);
+    doc.text('20m Shuttle Beep Run Test', pw/2, y, {align:'center'}); y += 9;
 
-    // Bedingungen-Block
-    doc.setDrawColor(0); doc.setLineWidth(0.4);
-    doc.line(ML, y, pw-ML, y); y += 6;
+    doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(ML, y, pw-ML, y); y += 6;
 
     doc.setFontSize(10);
     function metaLine(lbl, val){
       doc.setFont('helvetica','bold'); doc.text(lbl, ML, y);
-      doc.setFont('helvetica','normal'); doc.text(val||'—', ML+42, y);
-      y += 6;
+      doc.setFont('helvetica','normal'); doc.text(val||'—', ML+42, y); y += 6;
     }
-    metaLine('Mannschaft:', m.team);
-    metaLine('Datum:', m.date);
-    metaLine('Uhrzeit:', m.time);
-    metaLine('Temperatur:', m.temp ? (m.temp+' °C') : '');
-    metaLine('Testleiter:', m.lead);
-    metaLine('Gehilfen:', m.helpers);
-    // Notizen ggf. mehrzeilig
+    metaLine('Mannschaft:', R.team);
+    metaLine('Datum:', R.date);
+    metaLine('Uhrzeit:', R.time);
+    metaLine('Temperatur:', R.temp ? (R.temp+' °C') : '');
+    metaLine('Testleiter:', R.lead);
+    metaLine('Gehilfen:', R.helpers);
     doc.setFont('helvetica','bold'); doc.text('Bedingungen:', ML, y);
     doc.setFont('helvetica','normal');
-    var noteLines = doc.splitTextToSize(m.notes || '—', pw - ML - ML - 42);
-    doc.text(noteLines, ML+42, y);
-    y += Math.max(6, noteLines.length*5) + 2;
+    var noteLines = doc.splitTextToSize(R.notes || '—', pw - ML - ML - 42);
+    doc.text(noteLines, ML+42, y); y += Math.max(6, noteLines.length*5) + 2;
 
-    doc.line(ML, y, pw-ML, y); y += 4;
+    if(R.stats && R.stats.n){
+      doc.setFont('helvetica','bold'); doc.text('Mannschaft:', ML, y);
+      doc.setFont('helvetica','normal');
+      doc.text('Ø '+fmt(R.stats.mean)+' km/h  ·  Bester '+fmt(R.stats.max)+'  ·  Schwächster '+fmt(R.stats.min)+'  (n='+R.stats.n+' abgeschlossen)', ML+42, y);
+      y += 6;
+    }
+    doc.setDrawColor(0); doc.line(ML, y, pw-ML, y); y += 4;
 
-    // Tabelle
     doc.autoTable({
       startY: y,
       head: [['#','Name','km/h','Status / Notiz']],
-      body: m.rows.map(function(r,i){
+      body: R.athletes.map(function(r,i){
         var st = r.status === 'Abbruch' ? ('Abbruch' + (r.note ? ' — '+r.note : '')) : r.status;
-        return [String(i+1), r.name, r.value, st];
+        return [String(i+1), r.name, r.speed, st];
       }),
       theme:'grid',
       styles:{ font:'helvetica', fontSize:10, textColor:[0,0,0], lineColor:[0,0,0], lineWidth:0.2, cellPadding:2.5 },
@@ -1350,13 +1433,77 @@
       columnStyles:{ 0:{cellWidth:10, halign:'center'}, 2:{cellWidth:20, halign:'center', fontStyle:'bold'}, 3:{cellWidth:58} },
       margin:{left:ML, right:ML}
     });
+    footer(doc, pw, ph);
 
-    // Footer
-    var fy = doc.internal.pageSize.getHeight() - 8;
-    doc.setFontSize(8); doc.setTextColor(120);
-    doc.text('Bear Performance — erstellt am '+ nowStamp(), pw/2, fy, {align:'center'});
+    // Einzelseiten je Spieler
+    R.athletes.forEach(function(a){
+      doc.addPage();
+      drawPlayerPage(doc, R, a, pw, ph, ML);
+      footer(doc, pw, ph);
+    });
 
-    doc.save(filename('pdf', m));
+    doc.save(filename('pdf', R));
+  }
+
+  function drawPlayerPage(doc, R, a, pw, ph, ML){
+    var y = 20;
+    doc.setTextColor(0,0,0);
+    doc.setFont('helvetica','bold'); doc.setFontSize(20);
+    doc.text(a.name, ML, y); y += 8;
+    doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(110);
+    doc.text((R.team||'—')+'  ·  '+(R.date||''), ML, y); y += 10;
+    doc.setTextColor(0); doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(ML, y, pw-ML, y); y += 12;
+
+    doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(110);
+    doc.text('Erreichte Geschwindigkeit', ML, y); y += 11;
+    doc.setTextColor(0); doc.setFont('helvetica','bold'); doc.setFontSize(30);
+    doc.text(a.speed+' km/h', ML, y); y += 9;
+    doc.setFont('helvetica','normal'); doc.setFontSize(11);
+    if(a.aborted){ doc.setTextColor(180,0,0); doc.text('Abbruch'+(a.note?' — '+a.note:''), ML, y); doc.setTextColor(0); }
+    else { doc.setTextColor(110); doc.text(a.status, ML, y); doc.setTextColor(0); }
+    y += 15;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text('Verlaufsvergleich', ML, y); y += 7;
+    doc.setFont('helvetica','normal'); doc.setFontSize(11);
+    if(a.prevValue != null){
+      var d = Math.round((a.value - a.prevValue)*10)/10;
+      var arrow = d>0?'+':(d<0?'−':'±');
+      var word = d>0?'verbessert':(d<0?'schwächer':'gleich');
+      doc.text('Letzte Testung: '+fmt(a.prevValue)+' km/h'+(a.prevDateDE?' ('+a.prevDateDE+')':''), ML, y); y += 6;
+      doc.text('Veränderung: '+arrow+fmt(Math.abs(d))+' km/h ('+word+')', ML, y); y += 6;
+    } else {
+      doc.setTextColor(110); doc.text('Keine frühere Testung gespeichert.', ML, y); doc.setTextColor(0); y += 6;
+    }
+    y += 12;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text('Einordnung im Team (anonym)', ML, y); y += 12;
+    drawBand(doc, ML, y, pw-2*ML, R.stats, a.value, a.aborted);
+  }
+
+  // Anonymer Mannschafts-Balken: Schwächster → Bester, Ø markiert, Dreieck = dieser Spieler
+  function drawBand(doc, x, y, w, stats, val, aborted){
+    if(!stats || !stats.n){
+      doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(110);
+      doc.text('Keine abgeschlossenen Werte für einen Vergleich.', x, y); doc.setTextColor(0); return;
+    }
+    var min = stats.min, max = stats.max, mean = stats.mean;
+    var span = (max-min) || 1;
+    var barY = y+6, h = 4;
+    function px(v){ var vv = Math.max(min, Math.min(max, v)); return x + ((vv-min)/span)*w; }
+    doc.setFillColor(230,230,230); doc.rect(x, barY, w, h, 'F');
+    doc.setDrawColor(0); doc.setLineWidth(0.3); doc.rect(x, barY, w, h);
+    var mx = px(mean);
+    doc.setLineWidth(0.5); doc.line(mx, barY-2, mx, barY+h+2);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(90);
+    doc.text('Schwächster '+fmt(min), x, barY+h+6);
+    doc.text('Ø '+fmt(mean), mx, barY+h+6, {align:'center'});
+    doc.text('Bester '+fmt(max), x+w, barY+h+6, {align:'right'});
+    doc.setTextColor(0);
+    var vx = px(val);
+    if(aborted) doc.setFillColor(180,0,0); else doc.setFillColor(0,0,0);
+    doc.triangle(vx-2.6, barY-7, vx+2.6, barY-7, vx, barY-1.5, 'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(0);
+    doc.text(fmt(val), vx, barY-8.5, {align:'center'});
   }
 
   // ---- Helpers ----
