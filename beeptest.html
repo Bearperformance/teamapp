@@ -383,7 +383,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.8</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.9</span></div>
 </header>
 
 <div class="wrap">
@@ -758,12 +758,17 @@
   }
 
   function leaveSession(silent){
+    var wasLead = !!(sess && sess.lead);
+    var ref = sessRef;
     if(sessUnsub){ sessUnsub(); sessUnsub = null; }
     sess = null; sessRef = null;
+    // Testleiter beendet -> Sitzung aus der DB löschen, sonst bleibt ein toter „live"-Eintrag hängen,
+    // in den niemand mehr sauber reinkommt. Eingeklinkte Trainer bekommen via onSnapshot „Sitzung beendet".
+    if(wasLead && ref){ ref.delete().catch(function(){}); }
     if($('loadTeamBtn')) $('loadTeamBtn').disabled = false;
     updateSessionBar();
     render();
-    if(!silent) toast('Sitzung verlassen.');
+    if(!silent) toast(wasLead ? 'Sitzung beendet.' : 'Sitzung verlassen.');
   }
 
   function applyMetaFields(d){
