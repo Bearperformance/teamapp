@@ -132,13 +132,16 @@
   #athletes{display:flex;flex-direction:column;gap:7px;}
   .athlete{
     display:flex;
-    align-items:center;
-    gap:6px;
+    flex-direction:column;
+    align-items:stretch;
+    gap:7px;
     border:1.5px solid var(--line);
     border-radius:10px;
-    padding:5px 7px;
+    padding:8px 9px;
     background:var(--grey);
   }
+  .ath-top{display:flex;align-items:center;gap:9px;}
+  .ath-ctrls{display:flex;align-items:center;gap:8px;}
   .athlete .idx{
     min-width:20px;height:20px;
     background:var(--black);color:var(--white);
@@ -150,11 +153,11 @@
   .athlete .name{
     flex:1;min-width:0;
     background:var(--white);
-    font-size:15px;
-    padding:9px 9px;
+    font-size:14px;
+    padding:10px 11px;
   }
   .athlete .btn{
-    width:44px;height:44px;flex-shrink:0;
+    width:46px;height:46px;flex-shrink:0;
     border:none;border-radius:9px;
     background:var(--black);color:var(--white);
     font-size:25px;font-weight:700;line-height:1;
@@ -166,14 +169,13 @@
   .athlete .btn:active{transform:scale(.9);}
   .athlete .btn.minus{background:var(--white);color:var(--black);border:2px solid var(--black);}
   .athlete .val{
-    min-width:52px;
+    flex:1;min-width:46px;
     text-align:center;
     background:var(--white);
     border:2px solid var(--black);
     border-radius:9px;
-    padding:9px 2px;
-    font-size:21px;font-weight:800;line-height:1;
-    flex-shrink:0;
+    padding:12px 2px;
+    font-size:20px;font-weight:800;line-height:1;
   }
   /* Finish-Button (Test abschliessen) */
   .athlete .btn.finish{
@@ -247,6 +249,10 @@
   .sess-toggle{display:flex;align-items:center;gap:8px;font-size:14px;margin:4px 0 12px;cursor:pointer;}
   .sess-toggle input{width:18px;height:18px;-webkit-appearance:auto;appearance:auto;}
   .sess-leave{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--muted);font-weight:600;font-family:inherit;font-size:13px;cursor:pointer;}
+  .mine-seg{display:flex;margin:4px 0 12px;border:2px solid var(--black);border-radius:10px;overflow:hidden;}
+  .mine-seg .mseg{flex:1;padding:11px 0;background:var(--white);color:var(--black);border:0;font-family:inherit;font-weight:700;font-size:14px;cursor:pointer;}
+  .mine-seg .mseg.on{background:var(--black);color:var(--white);}
+  .mine-seg .mseg:active{opacity:.75;}
   .idx.claim{cursor:pointer;border:1.5px solid var(--line);background:var(--white);color:var(--muted);font-weight:700;}
   .idx.claim.mine{border-color:var(--black);background:var(--black);color:var(--white);}
   .idx.claim.other{cursor:default;background:var(--grey);color:var(--muted);}
@@ -376,7 +382,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.6</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.7</span></div>
 </header>
 
 <div class="wrap">
@@ -402,7 +408,7 @@
           <div id="sessCount" class="hint" style="text-align:left;margin:0;"></div>
         </div>
       </div>
-      <label class="sess-toggle"><input type="checkbox" id="onlyMineCb"> nur meine Spieler zeigen</label>
+      <div class="mine-seg"><button type="button" class="mseg on" id="segAll">Alle Spieler</button><button type="button" class="mseg" id="segMine">Nur meine</button></div>
       <button type="button" id="leaveSessBtn" class="sess-leave">Sitzung verlassen</button>
     </div>
   </div>
@@ -739,9 +745,10 @@
   }
 
   function enterSession(code, name, isLead){
-    sess = { code: code, myName: name, lead: !!isLead, onlyMine: !isLead };
+    sess = { code: code, myName: name, lead: !!isLead, onlyMine: false };
     sessRef = fbDb.collection('beepSessions').doc(code);
-    $('onlyMineCb').checked = sess.onlyMine;
+    $('segAll').classList.toggle('on', !sess.onlyMine);
+    $('segMine').classList.toggle('on', sess.onlyMine);
     if(sessUnsub) sessUnsub();
     sessUnsub = sessRef.onSnapshot(onSessSnap, function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
     $('loadTeamBtn').disabled = true;  // Team-Wechsel während laufender Sitzung sperren
@@ -822,7 +829,7 @@
     box.innerHTML = '';
     athletes.forEach(function(a, i){
       var otherClaim = !!(sess && a.claimedBy && a.claimedBy !== sess.myName);
-      if(sess && sess.onlyMine && otherClaim) return; // fremde Spieler ausblenden
+      if(sess && sess.onlyMine && a.claimedBy !== sess.myName) return; // nur eigene übernommene zeigen
       var locked = a.finished || a.aborted || otherClaim;
       var cls = a.aborted ? ' aborted' : (a.finished ? ' finished' : '');
       if(otherClaim) cls += ' claimed-other';
@@ -847,12 +854,16 @@
           '<button class="swipe-del" title="Löschen">🗑 Löschen</button>'+
         '</div>'+
         '<div class="athlete'+cls+'">'+
-          idxCell+
-          '<input class="name" type="text" placeholder="Name" value="'+escAttr(a.name)+'">'+
-          '<button class="btn minus" aria-label="minus"'+(locked?' disabled':'')+'>−</button>'+
-          '<span class="val num">'+fmt(a.value)+'</span>'+
-          '<button class="btn plus" aria-label="plus"'+(locked?' disabled':'')+'>+</button>'+
-          '<button class="btn finish'+finCls+'" aria-label="abschliessen"'+(otherClaim?' disabled':'')+' title="Test abschliessen">'+finBtn+'</button>'+
+          '<div class="ath-top">'+
+            idxCell+
+            '<input class="name" type="text" placeholder="Name" value="'+escAttr(a.name)+'">'+
+          '</div>'+
+          '<div class="ath-ctrls">'+
+            '<button class="btn minus" aria-label="minus"'+(locked?' disabled':'')+'>−</button>'+
+            '<span class="val num">'+fmt(a.value)+'</span>'+
+            '<button class="btn plus" aria-label="plus"'+(locked?' disabled':'')+'>+</button>'+
+            '<button class="btn finish'+finCls+'" aria-label="abschliessen"'+(otherClaim?' disabled':'')+' title="Test abschliessen">'+finBtn+'</button>'+
+          '</div>'+
         '</div>';
 
       var el = wrap.querySelector('.athlete');
@@ -902,6 +913,13 @@
       attachSwipe(wrap, el);
       box.appendChild(wrap);
     });
+    if(sess && sess.onlyMine && !box.children.length){
+      var ph = document.createElement('div');
+      ph.className = 'hint';
+      ph.style.cssText = 'text-align:center;padding:14px 8px;margin:0;';
+      ph.textContent = 'Noch keine Spieler übernommen. Schalte oben auf „Alle Spieler" und tippe die 🙋-Nummer an.';
+      box.appendChild(ph);
+    }
     if(sess) updateSessionBar();
   }
 
@@ -1693,7 +1711,9 @@
   $('sessModalOk').addEventListener('click', sessModalOk);
   $('sessModalCancel').addEventListener('click', closeSessModal);
   $('sessModal').addEventListener('click', function(e){ if(e.target === this) closeSessModal(); });
-  $('onlyMineCb').addEventListener('change', function(){ if(sess){ sess.onlyMine = this.checked; render(); } });
+  function setOnlyMine(v){ if(!sess) return; sess.onlyMine = !!v; $('segAll').classList.toggle('on', !v); $('segMine').classList.toggle('on', !!v); render(); }
+  $('segAll').addEventListener('click', function(){ setOnlyMine(false); });
+  $('segMine').addEventListener('click', function(){ setOnlyMine(true); });
   updateSessionBar();
   $('pdfBtn').addEventListener('click', exportPDF);
   $('csvBtn').addEventListener('click', exportCSV);
