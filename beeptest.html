@@ -284,6 +284,7 @@
   .info-body li{ font-size:13.5px; line-height:1.5; margin-bottom:3px; }
   .exportbar{
     position:fixed;left:0;right:0;bottom:0;
+    z-index:40;
     background:var(--black);
     padding:10px 16px calc(10px + env(safe-area-inset-bottom));
     display:flex;flex-direction:column;gap:8px;
@@ -382,7 +383,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.7</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.8</span></div>
 </header>
 
 <div class="wrap">
@@ -751,7 +752,8 @@
     $('segMine').classList.toggle('on', sess.onlyMine);
     if(sessUnsub) sessUnsub();
     sessUnsub = sessRef.onSnapshot(onSessSnap, function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
-    $('loadTeamBtn').disabled = true;  // Team-Wechsel während laufender Sitzung sperren
+    // Button bleibt aktiv — der Guard in loadTeamRoster() blockt den Wechsel mit sichtbarem Hinweis,
+    // statt den Button stumm auszugrauen (sonst wirkt "Team laden" kaputt).
     updateSessionBar();
   }
 
@@ -1061,7 +1063,7 @@
 
   function loadTeamRoster(){
     if(!fbDb){ $('teamLoadStatus').textContent = 'Firestore nicht verfügbar.'; return; }
-    if(sess){ $('teamLoadStatus').textContent = 'Während einer laufenden Sitzung kein Team-Wechsel – erst Sitzung verlassen.'; return; }
+    if(sess){ var msg = 'Während einer laufenden Sitzung kein Team-Wechsel – erst „Sitzung verlassen" tippen.'; $('teamLoadStatus').textContent = msg; toast(msg); return; }
     var sel = $('teamSel');
     var teamId = sel.value;
     if(!teamId){ $('teamLoadStatus').textContent = 'Bitte zuerst eine Mannschaft wählen.'; return; }
