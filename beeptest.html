@@ -255,6 +255,27 @@
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 
   /* ---- Export bar ---- */
+  /* Admin-Audio (Beep-Tracks) */
+  .audio-card .audio-head{ font-weight:800; font-size:16px; display:flex; align-items:baseline; gap:8px; margin-bottom:12px; }
+  .audio-card .audio-sub{ font-size:11px; font-weight:600; color:var(--muted); }
+  .audio-tracks{ display:flex; gap:8px; margin-bottom:12px; }
+  .audio-tracks .trk{ flex:1; padding:11px 8px; border:2px solid var(--black); border-radius:10px; background:var(--white); color:var(--black); font-weight:700; font-size:13px; cursor:pointer; }
+  .audio-tracks .trk.on{ background:var(--black); color:var(--white); }
+  .audio-ctrls{ display:flex; gap:8px; align-items:stretch; margin-bottom:8px; }
+  .audio-ctrls button{ border:2px solid var(--black); border-radius:10px; background:var(--white); color:var(--black); font-weight:800; cursor:pointer; padding:12px 0; }
+  .audio-ctrls .a-play{ flex:1; font-size:16px; background:var(--black); color:var(--white); }
+  .audio-ctrls .a-back,.audio-ctrls .a-fwd{ width:62px; font-size:13px; }
+  .audio-ctrls .a-stop{ width:52px; font-size:15px; }
+  .audio-ctrls button:active{ opacity:.7; }
+  .a-seek{ width:100%; margin:2px 0 8px; accent-color:var(--black); }
+  .audio-time{ font-size:12px; font-variant-numeric:tabular-nums; color:var(--muted); font-weight:600; }
+  .a-stx{ color:var(--black); }
+  /* Info (Regeln & Warmup) */
+  .info-toggle{ width:100%; display:flex; justify-content:space-between; align-items:center; background:none; border:0; padding:4px 0; font-size:16px; font-weight:800; color:var(--black); cursor:pointer; }
+  .info-body h3{ font-size:13px; text-transform:uppercase; letter-spacing:.04em; margin:16px 0 6px; }
+  .info-body h3:first-child{ margin-top:6px; }
+  .info-body ul{ margin:0 0 4px; padding-left:18px; }
+  .info-body li{ font-size:13.5px; line-height:1.5; margin-bottom:3px; }
   .exportbar{
     position:fixed;left:0;right:0;bottom:0;
     background:var(--black);
@@ -355,7 +376,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.5</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.6</span></div>
 </header>
 
 <div class="wrap">
@@ -384,6 +405,24 @@
       <label class="sess-toggle"><input type="checkbox" id="onlyMineCb"> nur meine Spieler zeigen</label>
       <button type="button" id="leaveSessBtn" class="sess-leave">Sitzung verlassen</button>
     </div>
+  </div>
+
+  <!-- Admin-Audio (nur Testleiter/Solo sichtbar) -->
+  <div class="card audio-card" id="audioCard" hidden>
+    <div class="audio-head">🔊 Beep-Audio <span class="audio-sub">Testleiter · über Lautsprecher</span></div>
+    <div class="audio-tracks">
+      <button type="button" class="trk" id="trkCod">20m (COD-Korrektur)</button>
+      <button type="button" class="trk" id="trkBig">20m Big Boys (−1,2 s)</button>
+    </div>
+    <audio id="beepAudio" preload="none" playsinline></audio>
+    <div class="audio-ctrls">
+      <button type="button" class="a-back" id="aBack" title="10 s zurück">« 10</button>
+      <button type="button" class="a-play" id="aPlay">▶︎ Abspielen</button>
+      <button type="button" class="a-fwd" id="aFwd" title="10 s vor">10 »</button>
+      <button type="button" class="a-stop" id="aStop" title="Stopp">■</button>
+    </div>
+    <input type="range" id="aSeek" class="a-seek" min="0" max="100" value="0" step="0.5" aria-label="Position">
+    <div class="audio-time"><span id="aCur">0:00</span> / <span id="aDur">–:––</span><span id="aState" class="a-stx"></span></div>
   </div>
 
   <!-- Bedingungen -->
@@ -447,6 +486,49 @@
     <h2>Gespeicherte Tests</h2>
     <div id="log"></div>
     <div class="hint">Verlauf dieser Sitzung · dauerhaft in Firestore gespeichert</div>
+  </div>
+
+  <!-- Regeln & Warmup (zum Nachlesen) -->
+  <div class="card info-card">
+    <button type="button" class="info-toggle" id="infoToggle" aria-expanded="false">ℹ️ Regeln &amp; Warmup <span class="chev" id="infoChev">▾</span></button>
+    <div class="info-body" id="infoBody" hidden>
+      <h3>Warmup</h3>
+      <ul>
+        <li>3 min Einlaufen</li>
+        <li>Skipping + Hüft-Mobilisation</li>
+        <li>2×15 m · 2×20 m · 2×30 m · 1×40 m</li>
+        <li>1–2 min Mobilisation</li>
+        <li>Dribblings</li>
+        <li>2×10 m · 2×15 m</li>
+        <li>Steigerungslauf 90 % durch die Sensoren</li>
+        <li>2×15 m Anlauf</li>
+        <li>1×30 m Anlauf</li>
+      </ul>
+      <h3>MSS-Messung (Sprint)</h3>
+      <ul>
+        <li>3× 10 m Flying Sprint</li>
+        <li>bis U14: 20 m Anlauf · ab U15: 25–30 m Anlauf</li>
+        <li>min. 3 min Pause zwischen den Läufen</li>
+        <li>Kamera 120 fps, kompletter 10 m-Bereich im Bild</li>
+      </ul>
+      <h3>Shuttle Run — Ablauf</h3>
+      <ul>
+        <li>Test erklären</li>
+        <li>1,5 min Testversuch bei 10 km/h bis zum 2. Shuttle (10,5 km/h)</li>
+        <li>2 min Pause</li>
+        <li>Shuttle Run starten</li>
+      </ul>
+      <h3>Regeln Shuttle Run</h3>
+      <ul>
+        <li>Immer erst beim Beep an der Startseite loslaufen</li>
+        <li>2 Verwarnungen hintereinander = raus</li>
+        <li>Linien immer mit dem Fuß berühren</li>
+        <li>Muss in der 2 m-Zone ankommen</li>
+        <li>3 technische Verwarnungen = raus</li>
+        <li>Technische Verwarnung = Linie nicht mit dem Fuß berührt</li>
+        <li>Nur volle Level zählen</li>
+      </ul>
+    </div>
   </div>
 
 </div>
@@ -553,6 +635,10 @@
   var lead = '';     // Testleiter
   var helpers = '';  // Gehilfen
   var savedTests = []; // Sitzungs-Log
+
+  // Drive-Ablage (Apps-Script-Endpoint) — nach Deploy die /exec-URL hier eintragen:
+  var BEEP_REPORT_URL   = '';               // z. B. https://script.google.com/macros/s/AKfy…/exec
+  var BEEP_REPORT_TOKEN = 'bear-beep-2026'; // muss SHARED_TOKEN im Apps-Script entsprechen
 
   var $ = function(id){ return document.getElementById(id); };
 
@@ -716,6 +802,8 @@
   }
 
   function updateSessionBar(){
+    // Beep-Audio nur für Solo-Nutzer oder den Testleiter sichtbar
+    if($('audioCard')) $('audioCard').hidden = !(!sess || sess.lead);
     var active = !!sess;
     $('sessIdle').hidden = active;
     $('sessActive').hidden = !active;
@@ -1077,7 +1165,7 @@
             return writeBeepResults(testId, rec).then(function(){
               if(sess && sess.lead && sessRef){ sessRef.update({status:'done'}).catch(function(){}); }
               gatherReport({fetchPrev:true, testId:testId}, function(R){
-                try { renderReportPDF(R); } catch(e){ /* Report-Fehler darf das Speichern nicht blockieren */ }
+                try { renderReportPDF(R, {testId:testId}); } catch(e){ /* Report-Fehler darf das Speichern nicht blockieren */ }
                 done('ok');
               });
             });
@@ -1377,7 +1465,7 @@
     doc.setTextColor(0);
   }
 
-  function renderReportPDF(R){
+  function renderReportPDF(R, opts){
     var jsPDF = window.jspdf.jsPDF;
     var doc = new jsPDF({unit:'mm', format:'a4'});
     var pw = doc.internal.pageSize.getWidth();
@@ -1443,6 +1531,7 @@
     });
 
     doc.save(filename('pdf', R));
+    if(opts && opts.testId) uploadReportToDrive(R, doc, opts.testId);
   }
 
   function drawPlayerPage(doc, R, a, pw, ph, ML){
@@ -1528,6 +1617,24 @@
     setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
   }
 
+  // ---- Report-PDF zusätzlich nach Google Drive (Apps-Script-Endpoint, fire-and-forget) ----
+  function uploadReportToDrive(R, doc, testId){
+    if(!BEEP_REPORT_URL) return; // erst nach Deploy des Apps-Scripts aktiv
+    try {
+      var uri = doc.output('datauristring');
+      var b64 = uri.substring(uri.indexOf(',') + 1);
+      var base = (filename('', R) || 'beeptest.').replace(/\.$/, '');
+      var body = JSON.stringify({
+        token: BEEP_REPORT_TOKEN, testId: testId || '',
+        team: R.team || '', date: R.date || '', filenameBase: base, pdfBase64: b64
+      });
+      fetch(BEEP_REPORT_URL, { method:'POST', mode:'no-cors',
+        headers:{'Content-Type':'text/plain;charset=utf-8'}, body: body })
+        .then(function(){ if(typeof toast === 'function') toast('Report an Drive gesendet.'); })
+        .catch(function(){ /* offline/Fehler: lokaler PDF-Download bleibt bestehen */ });
+    } catch(e){ /* Upload darf das Speichern nie blockieren */ }
+  }
+
   // ---- Logo für PDF (schwarz) als base64 vorladen ----
   var logoData = null;
   (function loadLogo(){
@@ -1608,6 +1715,49 @@
   $('archiveClose').addEventListener('click', closeArchive);
   $('archiveReload').addEventListener('click', loadArchive);
   $('archiveModal').addEventListener('click', function(e){ if(e.target === this) closeArchive(); });
+
+  // ---- Admin-Audio (Beep-Tracks, parallel über Lautsprecher) ----
+  (function initAudio(){
+    var A = $('beepAudio'); if(!A) return;
+    var TRK = { cod:'audio/beep-20m-cod.m4a', big:'audio/beep-20m-cod-bigboys.m4a' };
+    var cur = 'cod', seeking = false;
+    function fmtT(s){ s = (s > 0 && isFinite(s)) ? s : 0; var m = Math.floor(s/60), r = Math.floor(s%60); return m + ':' + (r<10?'0':'') + r; }
+    function selTrk(k){
+      cur = k;
+      $('trkCod').classList.toggle('on', k === 'cod');
+      $('trkBig').classList.toggle('on', k === 'big');
+      A.pause(); A.src = TRK[k]; A.load();
+      $('aPlay').textContent = '▶︎ Abspielen'; $('aState').textContent = '';
+      $('aCur').textContent = '0:00'; $('aDur').textContent = '–:––'; $('aSeek').value = 0;
+    }
+    $('trkCod').addEventListener('click', function(){ selTrk('cod'); });
+    $('trkBig').addEventListener('click', function(){ selTrk('big'); });
+    $('aPlay').addEventListener('click', function(){
+      if(!A.src) selTrk(cur);
+      if(A.paused){ A.play().catch(function(e){ $('aState').textContent = ' · Fehler: ' + ((e && e.message) || e); }); }
+      else { A.pause(); }
+    });
+    $('aStop').addEventListener('click', function(){ A.pause(); A.currentTime = 0; });
+    $('aBack').addEventListener('click', function(){ A.currentTime = Math.max(0, A.currentTime - 10); });
+    $('aFwd').addEventListener('click',  function(){ A.currentTime = Math.min(A.duration || 1e9, A.currentTime + 10); });
+    A.addEventListener('play',    function(){ $('aPlay').textContent = '⏸ Pause'; $('aState').textContent = ' · läuft'; });
+    A.addEventListener('pause',   function(){ $('aPlay').textContent = '▶︎ Abspielen'; if(A.currentTime > 0 && !A.ended) $('aState').textContent = ' · pausiert'; });
+    A.addEventListener('ended',   function(){ $('aPlay').textContent = '▶︎ Abspielen'; $('aState').textContent = ' · fertig'; });
+    A.addEventListener('waiting', function(){ $('aState').textContent = ' · lädt …'; });
+    A.addEventListener('loadedmetadata', function(){ $('aDur').textContent = fmtT(A.duration); $('aSeek').max = A.duration || 100; });
+    A.addEventListener('timeupdate', function(){ $('aCur').textContent = fmtT(A.currentTime); if(!seeking) $('aSeek').value = A.currentTime; });
+    $('aSeek').addEventListener('input',  function(){ seeking = true; $('aCur').textContent = fmtT(+this.value); });
+    $('aSeek').addEventListener('change', function(){ if(A.src) A.currentTime = +this.value; seeking = false; });
+    $('trkCod').classList.add('on'); // Standard markiert; Datei lädt erst beim ersten Abspielen
+  })();
+
+  // ---- Info (Regeln & Warmup) ein-/ausklappen ----
+  $('infoToggle').addEventListener('click', function(){
+    var b = $('infoBody'), open = b.hidden;
+    b.hidden = !open;
+    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+    $('infoChev').textContent = open ? '▴' : '▾';
+  });
 
   initDateTime();
   updateCondSummary(); // zeigt das vorbefüllte Datum/Uhrzeit im eingeklappten Zustand
