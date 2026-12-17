@@ -289,6 +289,17 @@
   .sess-joinlist{max-height:244px;overflow-y:auto;margin-bottom:4px;-webkit-overflow-scrolling:touch;}
   .osess-pick{display:block;width:100%;text-align:left;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--grey);margin-bottom:8px;font-family:inherit;cursor:pointer;color:var(--black);}
   .osess-pick:active{background:var(--white);}
+  .ath-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;}
+  .ath-head h2{margin:0;}
+  .reorder-btn{border:1.5px solid var(--black);background:var(--white);color:var(--black);border-radius:9px;font-family:inherit;font-weight:700;font-size:12px;padding:7px 11px;cursor:pointer;white-space:nowrap;}
+  .reorder-btn.active{background:var(--black);color:var(--white);}
+  .sort-hint{font-size:12px;color:var(--muted);background:var(--grey);border:1px dashed var(--line);border-radius:9px;padding:8px 10px;margin-bottom:10px;text-align:center;}
+  .sortrow{display:flex;align-items:center;gap:10px;border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;background:var(--white);margin-bottom:8px;touch-action:pan-y;}
+  .sortrow.dragging{background:var(--grey);box-shadow:0 6px 18px rgba(0,0,0,.18);transform:scale(1.015);border-color:var(--black);opacity:.97;}
+  .sort-handle{font-size:21px;line-height:1;color:var(--muted);cursor:grab;touch-action:none;padding:2px 7px;user-select:none;-webkit-user-select:none;}
+  .sort-num{min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;background:var(--black);color:var(--white);border-radius:50%;font-size:11px;font-weight:800;flex:0 0 auto;}
+  .sort-name{flex:1 1 auto;min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere;}
+  .sort-badge{flex:0 0 auto;font-size:14px;}
   .sess-actions{display:flex;gap:8px;}
   .sess-actions .sess-leave{flex:1;margin:0;}
   .sess-discard{flex:1;padding:10px;border:1px solid #c0392b;border-radius:10px;background:var(--white);color:#c0392b;font-weight:700;font-family:inherit;font-size:13px;cursor:pointer;}
@@ -423,7 +434,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.16</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.17</span></div>
 </header>
 
 <div class="wrap">
@@ -530,7 +541,10 @@
 
   <!-- Athleten -->
   <div class="card">
-    <h2>Athleten</h2>
+    <div class="ath-head">
+      <h2>Athleten</h2>
+      <button type="button" id="reorderBtn" class="reorder-btn" hidden>↕ Reihenfolge</button>
+    </div>
     <div id="athletes"></div>
     <button class="add-btn" id="addBtn">+ Athlet hinzufügen</button>
     <div class="hint">Start 10,0 · Schritte 0,5 · Wert = km/h</div>
@@ -715,6 +729,8 @@
   var sessRef = null;     // Firestore-Dokument-Referenz
   var sessUnsub = null;   // onSnapshot-Abmelder
   var sessMode = 'start'; // 'start' | 'join' (für das Modal)
+  var sortMode = false;   // Reihenfolge-ändern-Modus (nur Lead / Solo)
+  var dragState = null;   // aktiver Drag beim Umsortieren
 
   function toast(msg){
     var t = $('toast');
@@ -752,7 +768,7 @@
   function athleteToEntry(a){
     return { playerId: a.playerId || null, name: a.name || '', value: a.value,
              finished: !!a.finished, aborted: !!a.aborted, abortNote: a.abortNote || '',
-             claimedBy: a.claimedBy || '' };
+             claimedBy: a.claimedBy || '', order: (typeof a.order === 'number' ? a.order : null) };
   }
 
   function doStartSession(){
@@ -970,8 +986,14 @@
       var a = map[k] || {};
       return { id: ++seq, key: k, playerId: a.playerId || null, name: a.name || '', team: d.team || '',
                value: (typeof a.value === 'number' ? a.value : START), finished: !!a.finished,
-               aborted: !!a.aborted, abortNote: a.abortNote || '', claimedBy: a.claimedBy || '' };
-    }).sort(function(x, y){ return (x.name || '').localeCompare(y.name || ''); });
+               aborted: !!a.aborted, abortNote: a.abortNote || '', claimedBy: a.claimedBy || '',
+               order: (typeof a.order === 'number' ? a.order : null) };
+    }).sort(function(x, y){
+      var ox = (typeof x.order === 'number') ? x.order : Infinity;
+      var oy = (typeof y.order === 'number') ? y.order : Infinity;
+      if(ox !== oy) return ox - oy;
+      return (x.name || '').localeCompare(y.name || '');
+    });
     render();
     updateSessionBar();
     if(d.status === 'done'){ $('sessWho').textContent += ' · abgeschlossen'; }
@@ -1012,10 +1034,93 @@
     }
   }
 
+  // ---- Reihenfolge ändern (Drag & Drop, nur Lead/Solo) ----
+  function updateReorderBtn(){
+    var b = $('reorderBtn');
+    if(!b) return;
+    var allowed = (!sess || (sess && sess.lead)) && athletes.length >= 2;
+    b.hidden = !allowed;
+    if(!allowed && sortMode) sortMode = false;
+    b.textContent = sortMode ? '✓ Fertig' : '↕ Reihenfolge';
+    b.classList.toggle('active', sortMode);
+  }
+  function toggleSortMode(){
+    if(sess && !sess.lead){ toast('Nur der Testleiter kann die Reihenfolge ändern.'); return; }
+    sortMode = !sortMode;
+    render();
+    if(sortMode) toast('Am Griff ≡ ziehen zum Umsortieren.');
+  }
+  function renderSortMode(box){
+    var hint = document.createElement('div');
+    hint.className = 'sort-hint';
+    hint.textContent = '↕ Sortiermodus — am Griff ≡ ziehen. Die Reihenfolge gilt für alle Trainer.';
+    box.appendChild(hint);
+    athletes.forEach(function(a, i){
+      var row = document.createElement('div');
+      row.className = 'sortrow';
+      row.setAttribute('data-id', a.id);
+      row.innerHTML =
+        '<span class="sort-handle" aria-label="Ziehen" title="Ziehen zum Umsortieren">≡</span>'+
+        '<span class="sort-num">'+(i+1)+'</span>'+
+        '<span class="sort-name">'+escHtml(a.name || '—')+'</span>'+
+        (a.aborted ? '<span class="sort-badge">📝</span>' : (a.finished ? '<span class="sort-badge">✓</span>' : ''));
+      var handle = row.querySelector('.sort-handle');
+      handle.addEventListener('pointerdown', function(ev){ onHandleDown(ev, row); });
+      box.appendChild(row);
+    });
+  }
+  function onHandleDown(ev, row){
+    ev.preventDefault();
+    dragState = { row: row, list: row.parentNode, pointerId: ev.pointerId };
+    row.classList.add('dragging');
+    // Listener auf document: pointerup/-move werden so zuverlässig zugestellt (Touch + Maus)
+    document.addEventListener('pointermove', onHandleMove);
+    document.addEventListener('pointerup', onHandleUp);
+    document.addEventListener('pointercancel', onHandleUp);
+  }
+  function onHandleMove(ev){
+    if(!dragState) return;
+    ev.preventDefault();
+    var row = dragState.row, list = dragState.list, y = ev.clientY;
+    var sibs = [].slice.call(list.querySelectorAll('.sortrow')).filter(function(s){ return s !== row; });
+    var placed = false;
+    for(var i=0;i<sibs.length;i++){
+      var r = sibs[i].getBoundingClientRect();
+      if(y < r.top + r.height/2){ list.insertBefore(row, sibs[i]); placed = true; break; }
+    }
+    if(!placed) list.appendChild(row);
+    [].forEach.call(list.querySelectorAll('.sortrow'), function(s, i){
+      var n = s.querySelector('.sort-num'); if(n) n.textContent = (i+1);
+    });
+  }
+  function onHandleUp(ev){
+    if(!dragState) return;
+    var row = dragState.row, list = dragState.list;
+    row.classList.remove('dragging');
+    document.removeEventListener('pointermove', onHandleMove);
+    document.removeEventListener('pointerup', onHandleUp);
+    document.removeEventListener('pointercancel', onHandleUp);
+    var ids = [].slice.call(list.querySelectorAll('.sortrow')).map(function(s){ return +s.getAttribute('data-id'); });
+    dragState = null;
+    commitOrder(ids);
+  }
+  function commitOrder(ids){
+    athletes.sort(function(a, b){ return ids.indexOf(a.id) - ids.indexOf(b.id); });
+    athletes.forEach(function(a, i){ a.order = i; });
+    if(sess && sess.lead && sessRef){
+      var u = {};
+      athletes.forEach(function(a){ if(a.key) u['athletes.' + a.key + '.order'] = a.order; });
+      u['lastActive'] = stamp();
+      sessRef.update(u).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
+    }
+  }
+
   // ---- Athleten-Rendering ----
   function render(){
     var box = $('athletes');
+    updateReorderBtn();
     box.innerHTML = '';
+    if(sortMode){ renderSortMode(box); if(sess) updateSessionBar(); return; }
     athletes.forEach(function(a, i){
       var otherClaim = !!(sess && a.claimedBy && a.claimedBy !== sess.myName);
       if(sess && sess.onlyMine && a.claimedBy !== sess.myName) return; // nur eigene übernommene zeigen
@@ -1901,6 +2006,7 @@
   });
 
   $('addBtn').addEventListener('click', addAthlete);
+  $('reorderBtn').addEventListener('click', toggleSortMode);
   $('loadTeamBtn').addEventListener('click', loadTeamRoster);
   fbLoadTeams();
   loadOpenSessions();
