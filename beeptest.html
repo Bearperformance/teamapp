@@ -399,7 +399,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.11</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.12</span></div>
 </header>
 
 <div class="wrap">
@@ -440,7 +440,7 @@
 
   <!-- Admin-Audio (nur Testleiter/Solo sichtbar) -->
   <div class="card audio-card" id="audioCard" hidden>
-    <div class="audio-head">🔊 Beep-Audio <span class="audio-sub">Testleiter · über Lautsprecher</span></div>
+    <div class="audio-head">🔊 Beep-Audio <span class="audio-sub">über Lautsprecher abspielen</span></div>
     <div class="audio-tracks">
       <button type="button" class="trk" id="trkCod">20m (COD-Korrektur)</button>
       <button type="button" class="trk" id="trkBig">20m Big Boys (−1,2 s)</button>
@@ -932,8 +932,8 @@
   }
 
   function updateSessionBar(){
-    // Beep-Audio nur für Solo-Nutzer oder den Testleiter sichtbar
-    if($('audioCard')) $('audioCard').hidden = !(!sess || sess.lead);
+    // Beep-Audio für ALLE sichtbar: jeder Trainer kann die Musik über seinen Lautsprecher starten.
+    if($('audioCard')) $('audioCard').hidden = false;
     var active = !!sess;
     $('sessIdle').hidden = active;
     $('sessActive').hidden = !active;
