@@ -263,6 +263,12 @@
   .osess-t2{font-size:12px;color:var(--muted);line-height:1.4;}
   .osess-join{white-space:nowrap;padding:10px 15px;border:2px solid var(--black);border-radius:10px;background:var(--black);color:var(--white);font-weight:700;font-family:inherit;font-size:13px;cursor:pointer;}
   .osess-join:active{background:var(--white);color:var(--black);}
+  .osess-del{background:none;border:0;font-size:15px;cursor:pointer;padding:4px 6px;line-height:1;opacity:.55;}
+  .osess-del:active{opacity:1;}
+  .sess-actions{display:flex;gap:8px;}
+  .sess-actions .sess-leave{flex:1;margin:0;}
+  .sess-discard{flex:1;padding:10px;border:1px solid #c0392b;border-radius:10px;background:var(--white);color:#c0392b;font-weight:700;font-family:inherit;font-size:13px;cursor:pointer;}
+  .sess-discard:active{background:#c0392b;color:var(--white);}
   .idx.claim{cursor:pointer;border:1.5px solid var(--line);background:var(--white);color:var(--muted);font-weight:700;}
   .idx.claim.mine{border-color:var(--black);background:var(--black);color:var(--white);}
   .idx.claim.other{cursor:default;background:var(--grey);color:var(--muted);}
@@ -393,7 +399,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.10</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.11</span></div>
 </header>
 
 <div class="wrap">
@@ -424,7 +430,11 @@
         </div>
       </div>
       <div class="mine-seg"><button type="button" class="mseg on" id="segAll">Alle Spieler</button><button type="button" class="mseg" id="segMine">Nur meine</button></div>
-      <button type="button" id="leaveSessBtn" class="sess-leave">Sitzung verlassen</button>
+      <button type="button" id="claimLeadBtn" class="sess-leave" hidden>★ Testleitung übernehmen</button>
+      <div class="sess-actions">
+        <button type="button" id="leaveSessBtn" class="sess-leave">Sitzung verlassen</button>
+        <button type="button" id="discardSessBtn" class="sess-discard" hidden>🗑 Verwerfen</button>
+      </div>
     </div>
   </div>
 
@@ -732,7 +742,7 @@
       var rec = { code: code, team: m.team || '', teamId: ($('teamSel').value || ''),
                   date: m.date || '', time: m.time || '', temp: m.temp || '', notes: m.notes || '',
                   lead: name, status: 'live', athletes: map };
-      if(firebase.firestore.FieldValue) rec.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      if(firebase.firestore.FieldValue){ rec.createdAt = firebase.firestore.FieldValue.serverTimestamp(); rec.lastActive = firebase.firestore.FieldValue.serverTimestamp(); }
       fbDb.collection('beepSessions').doc(code).set(rec).then(function(){
         lead = name;
         enterSession(code, name, true);
@@ -801,10 +811,14 @@
             + '<div class="osess-t2">Testleiter: ' + escHtml(r.lead || '—') + ' · ' + r.done + '/' + r.n + ' fertig</div>'
           + '</div>'
           + '<button type="button" class="osess-join" data-code="' + escAttr(r.code) + '">Beitreten</button>'
+          + '<button type="button" class="osess-del" data-code="' + escAttr(r.code) + '" title="Testung verwerfen">🗑</button>'
         + '</div>';
       }).join('');
       [].forEach.call(listEl.querySelectorAll('.osess-join'), function(btn){
         btn.addEventListener('click', function(){ joinFromList(btn.getAttribute('data-code')); });
+      });
+      [].forEach.call(listEl.querySelectorAll('.osess-del'), function(btn){
+        btn.addEventListener('click', function(){ discardByCode(btn.getAttribute('data-code')); });
       });
     }).catch(function(){ /* still, Liste bleibt wie sie ist */ });
   }
@@ -826,19 +840,50 @@
     updateSessionBar();
   }
 
+  function stamp(){ return (firebase.firestore.FieldValue && firebase.firestore.FieldValue.serverTimestamp) ? firebase.firestore.FieldValue.serverTimestamp() : new Date(); }
+
   function leaveSession(silent){
-    var wasLead = !!(sess && sess.lead);
-    var ref = sessRef;
+    // „Verlassen" klinkt nur lokal aus — die Sitzung bleibt in der DB offen und wieder-betretbar
+    // (Absturz-/Wechsel-Fall). Gelöscht wird nur bewusst über discardSession() / discardByCode().
     if(sessUnsub){ sessUnsub(); sessUnsub = null; }
     sess = null; sessRef = null;
-    // Testleiter beendet -> Sitzung aus der DB löschen, sonst bleibt ein toter „live"-Eintrag hängen,
-    // in den niemand mehr sauber reinkommt. Eingeklinkte Trainer bekommen via onSnapshot „Sitzung beendet".
-    if(wasLead && ref){ ref.delete().catch(function(){}); }
     if($('loadTeamBtn')) $('loadTeamBtn').disabled = false;
     updateSessionBar();
     render();
     loadOpenSessions();
-    if(!silent) toast(wasLead ? 'Sitzung beendet.' : 'Sitzung verlassen.');
+    if(!silent) toast('Sitzung verlassen – bleibt offen, du kannst wieder beitreten.');
+  }
+
+  function discardSession(){
+    if(!sess || !sessRef) return;
+    var ref = sessRef;
+    doubleConfirm({
+      title:'Testung verwerfen',
+      message:'Diese Testung endgültig verwerfen? Sie verschwindet für ALLE Trainer. (Bereits gespeicherte/abgeschlossene Tests im Archiv bleiben erhalten.)',
+      confirm:'Verwerfen', confirm2:'Wirklich verwerfen — nochmal tippen', danger:true
+    }).then(function(ok){
+      if(!ok) return;
+      leaveSession(true);
+      ref.delete().then(function(){ loadOpenSessions(); }).catch(function(){});
+      toast('Testung verworfen.');
+    });
+  }
+  function claimLead(){
+    if(!sess || !sessRef) return;
+    sess.lead = true; lead = sess.myName;
+    sessRef.update({ lead: sess.myName, lastActive: stamp() }).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
+    updateSessionBar();
+    toast('Du bist jetzt Testleiter.');
+  }
+  function discardByCode(code){
+    doubleConfirm({
+      title:'Testung verwerfen',
+      message:'Testung ' + code + ' verwerfen? Sie verschwindet für alle Trainer.',
+      confirm:'Verwerfen', confirm2:'Wirklich verwerfen — nochmal tippen', danger:true
+    }).then(function(ok){
+      if(!ok || !fbDb) return;
+      fbDb.collection('beepSessions').doc(code).delete().then(function(){ loadOpenSessions(); }).catch(function(){});
+    });
   }
 
   function applyMetaFields(d){
@@ -872,16 +917,17 @@
     if(!sess || !sessRef || !a || !a.key) return;
     var fp = {};
     Object.keys(patch).forEach(function(k){ fp['athletes.' + a.key + '.' + k] = patch[k]; });
+    fp['lastActive'] = stamp();
     sessRef.update(fp).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
   }
   function sessionAddAthlete(a){
     if(!sess || !sessRef || !a.key) return;
-    var u = {}; u['athletes.' + a.key] = athleteToEntry(a);
+    var u = {}; u['athletes.' + a.key] = athleteToEntry(a); u['lastActive'] = stamp();
     sessRef.update(u).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
   }
   function sessionRemoveAthlete(a){
     if(!sess || !sessRef || !a.key) return;
-    var u = {}; u['athletes.' + a.key] = firebase.firestore.FieldValue.delete();
+    var u = {}; u['athletes.' + a.key] = firebase.firestore.FieldValue.delete(); u['lastActive'] = stamp();
     sessRef.update(u).catch(function(e){ toast('Sync-Fehler: ' + (e.code || e)); });
   }
 
@@ -891,6 +937,8 @@
     var active = !!sess;
     $('sessIdle').hidden = active;
     $('sessActive').hidden = !active;
+    if($('claimLeadBtn')) $('claimLeadBtn').hidden = !(active && !sess.lead);
+    if($('discardSessBtn')) $('discardSessBtn').hidden = !(active && sess.lead);
     if(active){
       $('sessCodeVal').textContent = sess.code;
       $('sessWho').textContent = (sess.lead ? 'Testleiter: ' : 'Trainer: ') + sess.myName;
@@ -1787,6 +1835,8 @@
   $('joinSessBtn').addEventListener('click', function(){ openSessModal('join'); });
   $('refreshOpenBtn').addEventListener('click', loadOpenSessions);
   $('leaveSessBtn').addEventListener('click', function(){ leaveSession(false); });
+  $('discardSessBtn').addEventListener('click', discardSession);
+  $('claimLeadBtn').addEventListener('click', claimLead);
   $('sessModalOk').addEventListener('click', sessModalOk);
   $('sessModalCancel').addEventListener('click', closeSessModal);
   $('sessModal').addEventListener('click', function(e){ if(e.target === this) closeSessModal(); });
