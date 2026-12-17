@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#000000">
 <title>20m Shuttle Beep Run Test — Bear Performance</title>
+<link rel="apple-touch-icon" href="beeptest-icon-180.png">
+<link rel="icon" type="image/png" href="beeptest-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="20m Shuttle">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -298,7 +304,7 @@
   .sortrow.dragging{background:var(--grey);box-shadow:0 6px 18px rgba(0,0,0,.18);transform:scale(1.015);border-color:var(--black);opacity:.97;}
   .sort-handle{font-size:21px;line-height:1;color:var(--muted);cursor:grab;touch-action:none;padding:2px 7px;user-select:none;-webkit-user-select:none;}
   .sort-num{min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;background:var(--black);color:var(--white);border-radius:50%;font-size:11px;font-weight:800;flex:0 0 auto;}
-  .sort-name{flex:1 1 auto;min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere;}
+  .sort-name{flex:1 1 auto;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .sort-badge{flex:0 0 auto;font-size:14px;}
   .sess-actions{display:flex;gap:8px;}
   .sess-actions .sess-leave{flex:1;margin:0;}
@@ -434,7 +440,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.17</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.18</span></div>
 </header>
 
 <div class="wrap">
@@ -1060,10 +1066,10 @@
       row.className = 'sortrow';
       row.setAttribute('data-id', a.id);
       row.innerHTML =
-        '<span class="sort-handle" aria-label="Ziehen" title="Ziehen zum Umsortieren">≡</span>'+
         '<span class="sort-num">'+(i+1)+'</span>'+
         '<span class="sort-name">'+escHtml(a.name || '—')+'</span>'+
-        (a.aborted ? '<span class="sort-badge">📝</span>' : (a.finished ? '<span class="sort-badge">✓</span>' : ''));
+        (a.aborted ? '<span class="sort-badge">📝</span>' : (a.finished ? '<span class="sort-badge">✓</span>' : ''))+
+        '<span class="sort-handle" aria-label="Ziehen" title="Ziehen zum Umsortieren">≡</span>';
       var handle = row.querySelector('.sort-handle');
       handle.addEventListener('pointerdown', function(ev){ onHandleDown(ev, row); });
       box.appendChild(row);
