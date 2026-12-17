@@ -111,6 +111,20 @@
   }
   input:focus,textarea:focus,select:focus{border-color:var(--black);}
   textarea{resize:vertical;min-height:60px;}
+  /* iOS Safari: Datum/Uhrzeit sauber linksbündig, kein nativer Überlauf nach rechts */
+  input[type="date"],input[type="time"]{
+    -webkit-appearance:none;appearance:none;
+    text-align:left;
+    min-height:46px;
+  }
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="time"]::-webkit-date-and-time-value{
+    text-align:left;margin:0;padding:0;
+  }
+  input[type="date"]::-webkit-datetime-edit,
+  input[type="time"]::-webkit-datetime-edit{padding:0;}
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator{margin-left:auto;}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
   .field{margin-bottom:10px;}
   /* Einklappbarer Bedingungs-Block */
@@ -406,7 +420,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.14</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.15</span></div>
 </header>
 
 <div class="wrap">
