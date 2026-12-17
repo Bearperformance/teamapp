@@ -286,6 +286,9 @@
   .osess-join:active{background:var(--white);color:var(--black);}
   .osess-del{background:none;border:0;font-size:15px;cursor:pointer;padding:4px 6px;line-height:1;opacity:.55;}
   .osess-del:active{opacity:1;}
+  .sess-joinlist{max-height:244px;overflow-y:auto;margin-bottom:4px;-webkit-overflow-scrolling:touch;}
+  .osess-pick{display:block;width:100%;text-align:left;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--grey);margin-bottom:8px;font-family:inherit;cursor:pointer;color:var(--black);}
+  .osess-pick:active{background:var(--white);}
   .sess-actions{display:flex;gap:8px;}
   .sess-actions .sess-leave{flex:1;margin:0;}
   .sess-discard{flex:1;padding:10px;border:1px solid #c0392b;border-radius:10px;background:var(--white);color:#c0392b;font-weight:700;font-family:inherit;font-size:13px;cursor:pointer;}
@@ -420,7 +423,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.15</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.16</span></div>
 </header>
 
 <div class="wrap">
@@ -631,6 +634,10 @@
 <div id="sessModal" class="modal-ov" hidden>
   <div class="modal">
     <div class="modal-title" id="sessModalTitle">Testung starten</div>
+    <div id="sessJoinPick" style="text-align:left;margin-bottom:12px;" hidden>
+      <div class="osess-head" style="margin-bottom:6px;"><span>🟢 Offene Testungen — antippen zum Beitreten</span></div>
+      <div id="sessJoinList" class="sess-joinlist"></div>
+    </div>
     <div class="field" id="sessJoinCodeWrap" style="text-align:left;margin-bottom:12px;" hidden>
       <label for="sessJoinCode">Sitzungscode</label>
       <input id="sessJoinCode" type="text" inputmode="numeric" maxlength="6" placeholder="z. B. 1234" autocomplete="off">
@@ -720,7 +727,9 @@
     sessMode = mode;
     $('sessModalTitle').textContent = mode === 'start' ? 'Testung starten' : 'In Testung einklinken';
     $('sessJoinCodeWrap').hidden = (mode !== 'join');
+    $('sessJoinPick').hidden = (mode !== 'join');
     $('sessModalOk').textContent = mode === 'start' ? 'Starten' : 'Einklinken';
+    if(mode === 'join') renderJoinList();
     $('sessModalStatus').textContent = '';
     $('sessName').value = (sess && sess.myName) || lead || '';
     $('sessJoinCode').value = '';
@@ -790,6 +799,40 @@
       closeSessModal();
       toast(isLead ? ('Wieder als Testleiter · Sitzung ' + code) : ('Eingeklinkt · Sitzung ' + code));
     }).catch(function(e){ $('sessModalStatus').textContent = 'Fehler: ' + ((e && e.code) || e); });
+  }
+
+  // ---- Offene Testungen im Einklinken-Dialog (antippen zum Beitreten) ----
+  function renderJoinList(){
+    var pick = $('sessJoinPick'), listEl = $('sessJoinList');
+    if(!pick || !listEl) return;
+    if(!fbDb){ pick.hidden = true; return; }
+    listEl.innerHTML = '<div class="hint" style="margin:4px 0;">Lade offene Testungen …</div>';
+    fbDb.collection('beepSessions').where('status','==','live').get().then(function(qs){
+      var rows = [];
+      qs.forEach(function(doc){
+        var d = doc.data() || {}, ath = d.athletes || {}, keys = Object.keys(ath);
+        var done = keys.filter(function(k){ var a = ath[k] || {}; return a.finished || a.aborted; }).length;
+        rows.push({ code: doc.id, team: d.team || '', lead: d.lead || '', date: d.date || '', time: d.time || '',
+                    n: keys.length, done: done, ts: d.lastActive || d.createdAt || null });
+      });
+      rows.sort(function(a, b){ var ta = a.ts && a.ts.toMillis ? a.ts.toMillis() : 0, tb = b.ts && b.ts.toMillis ? b.ts.toMillis() : 0; return tb - ta; });
+      if(!rows.length){ listEl.innerHTML = '<div class="hint" style="margin:4px 0;">Keine offene Testung gefunden. Gib unten einen Code ein.</div>'; return; }
+      listEl.innerHTML = rows.map(function(r){
+        var when = (r.date || '') + (r.time ? ' · ' + r.time : ''), rel = fmtRel(r.ts);
+        return '<button type="button" class="osess-pick" data-code="' + escAttr(r.code) + '">'
+          + '<div class="osess-t1">' + escHtml(r.team || 'Ohne Team') + ' · Code ' + escHtml(r.code) + '</div>'
+          + '<div class="osess-t2">' + escHtml(when) + (rel ? ' · ' + rel : '') + ' · Testleiter ' + escHtml(r.lead || '—') + ' · ' + r.done + '/' + r.n + ' fertig</div>'
+          + '</button>';
+      }).join('');
+      [].forEach.call(listEl.querySelectorAll('.osess-pick'), function(btn){
+        btn.addEventListener('click', function(){
+          var name = $('sessName').value.trim();
+          if(!name){ $('sessModalStatus').textContent = 'Bitte zuerst deinen Namen eingeben.'; $('sessName').focus(); return; }
+          $('sessJoinCode').value = btn.getAttribute('data-code');
+          doJoinSession();
+        });
+      });
+    }).catch(function(){ listEl.innerHTML = '<div class="hint" style="margin:4px 0;">Fehler beim Laden offener Testungen.</div>'; });
   }
 
   // ---- Offene Testungen auflisten + Wiedereinstieg ----
