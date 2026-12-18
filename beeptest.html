@@ -440,7 +440,7 @@
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.18</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.19</span></div>
 </header>
 
 <div class="wrap">
@@ -1436,7 +1436,10 @@
       if($('condBody').hidden){ $('condToggle').click(); }
       if(!String(mc.temp).trim()) $('gTemp').focus(); else $('gNotes').focus();
       $('condToggle').scrollIntoView({block:'center'});
-      toast('Bitte Temperatur und Platzverhältnisse eintragen.');
+      alert('Vor dem Abschließen fehlen Pflichtangaben:\n\n' +
+            (!String(mc.temp).trim() ? '•  Temperatur (°C)\n' : '') +
+            (!String(mc.notes).trim() ? '•  Platzverhältnisse / Bedingungen\n' : '') +
+            '\nBitte oben im Bereich „Bedingungen" eintragen und dann erneut speichern.');
       return;
     }
     var offen = athletes.filter(function(a){ return !a.finished && !a.aborted; });
@@ -1483,6 +1486,12 @@
       closeSaveModal();
       resetApp(true); // nach dem Speichern automatisch auf 0
     }
+    function failSave(msg){
+      // Speichern fehlgeschlagen: NICHT zurücksetzen — Daten bleiben erhalten, Retry anbieten.
+      var ob = $('saveOk');
+      ob.disabled = false; ob.textContent = 'Nochmal speichern';
+      $('saveStatus').textContent = msg || 'Speichern fehlgeschlagen — deine Daten bleiben erhalten. Bitte nochmal „Speichern" tippen.';
+    }
 
     if(fbDb){
       try {
@@ -1490,20 +1499,26 @@
         fbDb.collection('beeptests').add(rec)
           .then(function(ref){
             var testId = ref.id;
+            // Ab hier ist der Test in Firestore gespeichert. Folgeschritte (Spieler-Historie,
+            // Session-Abschluss, Report) sind best-effort und dürfen den Abschluss NICHT mehr blockieren.
             $('saveStatus').textContent = 'Erstelle Spieler-Einträge & Report …';
-            return writeBeepResults(testId, rec).then(function(){
-              if(sess && sess.lead && sessRef){ sessRef.update({status:'done'}).catch(function(){}); }
-              gatherReport({fetchPrev:true, testId:testId}, function(R){
-                try { renderReportPDF(R, {testId:testId}); } catch(e){ /* Report-Fehler darf das Speichern nicht blockieren */ }
-                done('ok');
+            writeBeepResults(testId, rec)
+              .catch(function(){ /* Profil-Historie best-effort */ })
+              .then(function(){
+                if(sess && sess.lead && sessRef){ sessRef.update({status:'done'}).catch(function(){}); }
+                try {
+                  gatherReport({fetchPrev:true, testId:testId}, function(R){
+                    try { renderReportPDF(R, {testId:testId}); } catch(e){ /* Report-Fehler darf nicht blockieren */ }
+                    done('ok');
+                  });
+                } catch(e){ done('ok'); }
               });
-            });
           })
-          .catch(function(){
-            $('saveStatus').textContent = 'Firestore nicht erreichbar — lokal im Verlauf gespeichert.';
-            setTimeout(function(){ done('local'); }, 900);
+          .catch(function(e){
+            // Speichern fehlgeschlagen (z. B. keine Verbindung) — Daten NICHT zurücksetzen, Retry anbieten.
+            failSave('Speichern fehlgeschlagen (' + ((e && e.code) || 'Netzwerk') + '). Deine Daten bleiben erhalten — bitte nochmal „Speichern" tippen.');
           });
-      } catch(e){ done('local'); }
+      } catch(e){ failSave('Unerwarteter Fehler beim Speichern. Deine Daten bleiben erhalten.'); }
     } else {
       done('local');
     }
@@ -2009,6 +2024,17 @@
     body.hidden = !open;
     this.setAttribute('aria-expanded', open ? 'true' : 'false');
     if(!open) updateCondSummary(); // beim Zuklappen Zusammenfassung aktualisieren
+  });
+
+  // Meta-Felder (Team/Datum/Zeit/Temperatur/Platz) live in die Sitzung syncen — damit eine
+  // Testung auch von einem anderen Gerät abgeschlossen werden kann, falls das Lead-Gerät ausfällt.
+  function syncMetaToSession(){
+    if(!(sess && sess.lead && sessRef)) return;
+    var m = meta();
+    sessRef.update({ team:m.team, date:m.date, time:m.time, temp:m.temp, notes:m.notes, lastActive: stamp() }).catch(function(){});
+  }
+  ['gTeam','gDate','gTime','gTemp','gNotes'].forEach(function(id){
+    var el = $(id); if(el) el.addEventListener('change', syncMetaToSession);
   });
 
   $('addBtn').addEventListener('click', addAthlete);
