@@ -236,6 +236,17 @@
   tbody tr:nth-child(even){background:var(--grey);}
   tbody tr.marked{background:#fff3cd;}
   tbody tr.selected{background:var(--black);color:var(--white);font-weight:700;}
+  .mas-range{display:flex;align-items:center;gap:10px;margin:0 0 10px;}
+  .mas-range select{
+    font-family:inherit;
+    font-size:15px;
+    font-weight:700;
+    padding:8px 12px;
+    border:2px solid var(--black);
+    border-radius:10px;
+    background:var(--white);
+    color:var(--black);
+  }
   @keyframes masflash{0%{background:#ffe08a;}100%{background:transparent;}}
   #masTable.upd tbody td{animation:masflash .7s ease-out;}
   .table-hint{
@@ -249,7 +260,7 @@
 <body>
 
 <header>
-  <div class="title">HIT-Intervall-Timer <span class="ver">v1.8</span></div>
+  <div class="title">HIT-Intervall-Timer <span class="ver">v1.9</span></div>
   <div class="subtitle">BEAR PERFORMANCE</div>
 </header>
 
@@ -351,6 +362,13 @@
   <!-- MAS-Tabelle -->
   <div class="card">
     <h2>Markierungen nach Geschwindigkeit (MAS)</h2>
+    <div class="mas-range">
+      <label for="masRange">Tempobereich</label>
+      <select id="masRange">
+        <option value="12" selected>ab 12 km/h</option>
+        <option value="8">ab 8 km/h</option>
+      </select>
+    </div>
     <div class="tablewrap">
       <table id="masTable">
         <thead>
@@ -383,6 +401,7 @@
    (aus Originaltabelle: 16 km/h → Teilstrecke 40,0 → Markierung 0).
    ========================================================= */
 var MAS_SPEEDS = [12, 13, 14, 15, 16, 17, 18, 19, 19.5, 20];
+var MAS_SPEEDS_LOW = [8, 9, 10, 11];   // optional einblendbar über das Tempobereich-Dropdown
 var TURN_PENALTY = 0.7;   // Sekunden je Wende
 var MARK_REF = 40;        // Referenzlinie in Metern
 
@@ -405,10 +424,15 @@ function renderMasTable(flash){
     ? '<th>MAS km/h</th><th>Klassisch</th><th>Teilstrecke</th><th>Markierung Ende</th><th>m total</th><th>m/s</th>'
     : '<th>MAS km/h</th><th>Teilstrecke</th><th>Markierung Ende</th><th>m total</th><th>m/s</th>';
 
+  var rangeSel = document.getElementById("masRange");
+  var speeds = (rangeSel && rangeSel.value === "8")
+    ? MAS_SPEEDS_LOW.concat(MAS_SPEEDS)
+    : MAS_SPEEDS;
+
   var body = document.getElementById("masBody");
   var html = "";
-  for (var i=0; i<MAS_SPEEDS.length; i++){
-    var kmh = MAS_SPEEDS[i];
+  for (var i=0; i<speeds.length; i++){
+    var kmh = speeds[i];
     var ms = kmh / 3.6;
     var total = ms * eff;
     var teil = total / (turns + 1);
@@ -447,6 +471,7 @@ document.getElementById("masBody").addEventListener("click", function(ev){
   for (var j=0; j<rows.length; j++) rows[j].classList.remove("selected");
   if (!wasSelected) tr.classList.add("selected");
 });
+document.getElementById("masRange").addEventListener("change", function(){ renderMasTable(true); });
 renderMasTable();
 
 /* =========================================================
