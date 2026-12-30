@@ -1,0 +1,10 @@
+# Interne Dateien nie veröffentlichen
+.DS_Store
+backup/
+docs/
+.claude/settings*.json
+.claude/launch.json
+.claude/agents/pruefstelle.md
+*.csv
+*.xlsx
+*.pdf

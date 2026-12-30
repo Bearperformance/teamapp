@@ -2,6 +2,8 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/ https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/ https://www.gstatic.com/firebasejs/10.12.0/ https://apis.google.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://bear-performance.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#000000">
 <title>20m Shuttle Beep Run Test — Bear Performance</title>
@@ -11,24 +13,25 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="20m Shuttle">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="fonts/beeptest.css" rel="stylesheet">
 <!-- PDF libs -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3" crossorigin="anonymous"></script>
 <!-- Firebase (wie Haupt-App: Projekt bear-performance) -->
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js" integrity="sha384-sEVIly94UBRLKWdkYoPpSG7GD/e79YHMrxVyZaOk712Ga7+EAw6w1EFi+xBzBdd+" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js" integrity="sha384-EkqK+ezBWJuvO3hfrSx2iVqr3YQbhmnzn8kPhOpBZ+0GMVU5oGSgptwIu8D84HjE" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js" integrity="sha384-M481iNZJtbpypKgvlvZ+78Giq0BsewFLk5r2k+MOcGXlwKCc27DQRZ+WCV/zpmpC" crossorigin="anonymous"></script>
 <script>
-  var fbDb = null;
+  // fbDb bleibt null, bis jemand mit Freigabe angemeldet ist. Ohne Anmeldung läuft der Test nur lokal.
+  var fbDb = null, _fbStore = null, btAcc = null; // btAcc = {admin, teamIds, name}
   try {
     firebase.initializeApp({
       apiKey: "AIzaSyAPMOziUiqio2F2_nkwnWAa0QXeYO-KiM0",
+      authDomain: "bear-performance.firebaseapp.com",
       projectId: "bear-performance"
     });
-    fbDb = firebase.firestore();
-  } catch(e){ fbDb = null; } // App funktioniert auch ohne Firebase (PDF/CSV offline)
+    _fbStore = firebase.firestore();
+  } catch(e){ _fbStore = null; }
 </script>
 <style>
   :root{
@@ -436,11 +439,24 @@
 </style>
 </head>
 <body>
+<button type="button" id="btLogout" hidden style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 8px);right:10px;z-index:50;padding:7px 12px;border:1px solid #888;border-radius:8px;background:#000;color:#fff;font:inherit;font-size:12px">Abmelden</button>
+<div id="btLogin" style="position:fixed;inset:0;background:#000;color:#fff;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto">
+  <form id="btForm" style="width:100%;max-width:360px">
+    <div style="font-weight:800;font-size:22px;margin-bottom:6px">Beep-Test · Anmeldung</div>
+    <div style="font-size:13px;line-height:1.5;color:#aaa;margin-bottom:18px">Mit denselben Zugangsdaten wie in Bear Teams.</div>
+    <input id="btMail" type="email" autocomplete="username" autocapitalize="off" placeholder="E-Mail" style="width:100%;padding:14px;border-radius:10px;border:1px solid #444;background:#1a1a1a;color:#fff;font:inherit;margin-bottom:10px">
+    <input id="btPass" type="password" autocomplete="current-password" placeholder="Passwort" style="width:100%;padding:14px;border-radius:10px;border:1px solid #444;background:#1a1a1a;color:#fff;font:inherit;margin-bottom:10px">
+    <div id="btErr" role="alert" style="color:#ff8080;font-size:13px;line-height:1.5;min-height:20px;margin-bottom:8px"></div>
+    <button type="submit" style="width:100%;padding:14px;border:0;border-radius:10px;background:#fff;color:#000;font:inherit;font-weight:800">Anmelden</button>
+    <button type="button" id="btGoogle" style="width:100%;padding:13px;border:1px solid #444;border-radius:10px;background:#1a1a1a;color:#fff;font:inherit;font-weight:600;margin-top:10px">Mit Google anmelden (Admin)</button>
+    <button type="button" id="btLocal" style="width:100%;padding:13px;border:0;background:none;color:#aaa;font:inherit;font-size:13px;text-decoration:underline;margin-top:8px">Ohne Anmeldung nutzen (nur auf diesem Gerät, kein Speichern)</button>
+  </form>
+</div>
 
 <header>
   <img id="hdrLogo" src="assets/logo-horizontal-white.png" alt="Bear Performance">
   <div class="title">20m Shuttle Beep Run Test</div>
-  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.19</span></div>
+  <div class="subtitle">BEAR PERFORMANCE <span class="ver">v1.20</span></div>
 </header>
 
 <div class="wrap">
@@ -680,8 +696,9 @@
     <div class="modal-title">Notiz / Ausfall</div>
     <div class="modal-msg" id="abortWho" style="margin-bottom:12px;"></div>
     <div class="field" style="text-align:left;margin-bottom:14px;">
-      <label for="mAbortNote">Was war los? (Notiz)</label>
-      <textarea id="mAbortNote" rows="3" placeholder="z. B. Schuh gerissen, Seitenstechen, vorzeitig aufgegeben, Verletzung …"></textarea>
+      <label for="mAbortNote">Warum ausgefallen?</label>
+      <select id="mAbortNote"><option>Vorzeitig aufgegeben</option><option>Material</option><option>Nicht angetreten</option><option>Sonstiges</option></select>
+      <div class="hint" style="margin-top:8px;">Verletzungen und Beschwerden bitte in Bear Teams beim Spieler eintragen. Dort sind sie geschützt.</div>
     </div>
     <div class="modal-actions">
       <button id="abortCancel" class="m-cancel">Zurück</button>
@@ -714,10 +731,6 @@
   var lead = '';     // Testleiter
   var helpers = '';  // Gehilfen
   var savedTests = []; // Sitzungs-Log
-
-  // Drive-Ablage (Apps-Script-Endpoint) — nach Deploy die /exec-URL hier eintragen:
-  var BEEP_REPORT_URL   = '';               // z. B. https://script.google.com/macros/s/AKfy…/exec
-  var BEEP_REPORT_TOKEN = 'bear-beep-2026'; // muss SHARED_TOKEN im Apps-Script entsprechen
 
   var $ = function(id){ return document.getElementById(id); };
 
@@ -768,7 +781,7 @@
     fbDb.collection('beepSessions').doc(code).get().then(function(d){
       if(d.exists && (d.data() || {}).status === 'live') pickCode(cb, tries + 1);
       else cb(code);
-    }).catch(function(){ cb(code); });
+    }).catch(function(){ pickCode(cb, tries + 1); }); // Code gehört einer anderen Mannschaft → neuen ziehen
   }
 
   function athleteToEntry(a){
@@ -782,6 +795,7 @@
     var name = $('sessName').value.trim();
     if(!name){ $('sessModalStatus').textContent = 'Bitte deinen Namen eingeben.'; return; }
     if(!athletes.length){ $('sessModalStatus').textContent = 'Erst ein Team laden oder Athleten anlegen.'; return; }
+    if(!curTeamId()){ $('sessModalStatus').textContent = 'Bitte zuerst oben eine Mannschaft wählen.'; return; }
     $('sessModalStatus').textContent = 'Starte …';
     var m = meta();
     var map = {};
@@ -790,8 +804,10 @@
       a.key = key;
       map[key] = athleteToEntry(a);
     });
+    // fertige Sitzungen der Mannschaft aufräumen (die Ergebnisse stehen im Archiv)
+    byTeam('beepSessions').where('status','==','done').get().then(function(q){ q.forEach(function(d){ if((d.data() || {}).teamId === curTeamId()) d.ref.delete().catch(function(){}); }); }).catch(function(){});
     pickCode(function(code){
-      var rec = { code: code, team: m.team || '', teamId: ($('teamSel').value || ''),
+      var rec = { code: code, team: m.team || '', teamId: curTeamId(),
                   date: m.date || '', time: m.time || '', temp: m.temp || '', notes: m.notes || '',
                   lead: name, status: 'live', athletes: map };
       if(firebase.firestore.FieldValue){ rec.createdAt = firebase.firestore.FieldValue.serverTimestamp(); rec.lastActive = firebase.firestore.FieldValue.serverTimestamp(); }
@@ -829,7 +845,7 @@
     if(!pick || !listEl) return;
     if(!fbDb){ pick.hidden = true; return; }
     listEl.innerHTML = '<div class="hint" style="margin:4px 0;">Lade offene Testungen …</div>';
-    fbDb.collection('beepSessions').where('status','==','live').get().then(function(qs){
+    byTeam('beepSessions').where('status','==','live').get().then(function(qs){
       var rows = [];
       qs.forEach(function(doc){
         var d = doc.data() || {}, ath = d.athletes || {}, keys = Object.keys(ath);
@@ -870,7 +886,7 @@
     var wrap = $('openSessWrap'), listEl = $('openSessList');
     if(!wrap || !listEl) return;
     if(!fbDb){ wrap.hidden = true; return; }
-    fbDb.collection('beepSessions').where('status','==','live').get().then(function(qs){
+    byTeam('beepSessions').where('status','==','live').get().then(function(qs){
       var rows = [];
       qs.forEach(function(doc){
         var d = doc.data() || {};
@@ -987,6 +1003,7 @@
     applyMetaFields(d);
     lead = d.lead || lead;
     if(sess) sess.teamId = d.teamId || sess.teamId;
+    if(d.teamId) rosterTeamId = d.teamId;
     var map = d.athletes || {};
     athletes = Object.keys(map).map(function(k){
       var a = map[k] || {};
@@ -1297,7 +1314,7 @@
   function openAbortModal(a){
     abortTarget = a;
     $('abortWho').textContent = '„'+(a.name.trim() || 'dieser Athlet')+'" — bei '+fmt(a.value)+' km/h';
-    $('mAbortNote').value = a.abortNote || '';
+    $('mAbortNote').value = a.abortNote || 'Vorzeitig aufgegeben'; if(!$('mAbortNote').value) $('mAbortNote').value = 'Sonstiges';
     $('abortModal').hidden = false;
     setTimeout(function(){ $('mAbortNote').focus(); }, 50);
   }
@@ -1329,8 +1346,58 @@
     if(inputs.length){ inputs[inputs.length-1].focus(); }
   }
 
-  function escAttr(s){ return (s||'').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
-  function escHtml(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function escAttr(s){ return escHtml(s).replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  function escHtml(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  // ===== Anmeldung (gleiche Konten und Rechte wie Bear Teams) =====
+  function byTeam(coll){ // Admin: alles. Trainer: nur eigene Mannschaften — sonst lehnt die Datenbank ab.
+    var c = fbDb.collection(coll);
+    return btAcc.admin ? c : c.where('teamId', 'in', btAcc.teamIds.slice(0, 30));
+  }
+  var rosterTeamId = ''; // Mannschaft der geladenen Spieler, nicht die gerade im Menü gewählte
+  function curTeamId(){ return (sess && sess.teamId) || rosterTeamId || $('teamSel').value || (btAcc && !btAcc.admin && btAcc.teamIds.length === 1 ? btAcc.teamIds[0] : ''); }
+  function initLogin(){
+    if(_fbStore) firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(function(){}); // Anmeldung endet mit dem Browser, auch bei Google
+    var box = $('btLogin'), err = $('btErr');
+    function msg(m){ err.textContent = m; }
+    function out(m){ msg(m); return firebase.auth().signOut().catch(function(){}); }
+    function start(){
+      var u = firebase.auth().currentUser; if(!u) return Promise.resolve();
+      msg('Prüfe Zugang …');
+      return Promise.all([u.getIdTokenResult(), _fbStore.collection('access').doc(u.uid).get()]).then(function(r){
+        var a = r[1].exists ? r[1].data() : null, admin = !!a && a.role === 'admin';
+        if(!a || a.active !== true || (!admin && a.role !== 'coach')) return out('Dieses Konto ist noch nicht freigegeben. Bitte beim Admin melden.');
+        if(!u.emailVerified) return out('E-Mail noch nicht bestätigt. Bitte einmal in Bear Teams anmelden und die Mail bestätigen.');
+        if(admin && r[0].signInProvider !== 'google.com') return out('Admins melden sich mit Google an.');
+        if(!admin && !(a.teamIds || []).length) return out('Dir ist noch keine Mannschaft zugeteilt.');
+        btAcc = { admin: admin, teamIds: a.teamIds || [] };
+        fbDb = _fbStore; box.style.display = 'none'; $('btLogout').hidden = false; $('btPass').value = ''; msg('');
+        if($('loadTeamBtn')) $('loadTeamBtn').disabled = false;
+        fbLoadTeams(); loadOpenSessions();
+      }).catch(function(e){ msg('Anmeldung nicht möglich: ' + ((e && e.code) || e)); });
+    }
+    function fail(e){
+      var c = (e && e.code) || '';
+      if(/popup-closed|cancelled-popup/.test(c)){ msg(''); return; }
+      msg(/invalid-|wrong-password|user-not-found/.test(c) ? 'E-Mail oder Passwort falsch.'
+        : /too-many/.test(c) ? 'Zu viele Versuche. Bitte später erneut probieren.'
+        : /network/.test(c) ? 'Keine Verbindung.' : 'Anmeldung nicht möglich (' + c + ').');
+    }
+    $('btLocal').addEventListener('click', function(){ box.style.display = 'none'; fbLoadTeams(); loadOpenSessions(); });
+    $('btLogout').addEventListener('click', function(){ if(!confirm('Abmelden? Nicht gespeicherte Werte gehen verloren.')) return; firebase.auth().signOut().then(function(){ location.reload(); }); });
+    if(!_fbStore){ msg('Keine Verbindung zur Datenbank. Der Test läuft nur lokal.'); return; }
+    $('btForm').addEventListener('submit', function(ev){
+      ev.preventDefault(); msg('Anmelden …');
+      firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(function(){}).then(function(){
+        return firebase.auth().signInWithEmailAndPassword($('btMail').value.trim(), $('btPass').value);
+      }).then(start).catch(fail);
+    });
+    $('btGoogle').addEventListener('click', function(){
+      var p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+      firebase.auth().signInWithPopup(p).then(start).catch(fail);
+    });
+    var off = firebase.auth().onAuthStateChanged(function(u){ off(); if(u) start(); });
+  }
 
   // ---- Team-App-Roster laden (Firestore: teams + players) ----
   var teamsById = {};
@@ -1341,7 +1408,7 @@
       var rows = [];
       qs.forEach(function(doc){
         var d = doc.data() || {};
-        if(d.isDemo) return;
+        if(d.isDemo || (!btAcc.admin && btAcc.teamIds.indexOf(doc.id) < 0)) return;
         teamsById[doc.id] = d.name || doc.id;
         rows.push({ id: doc.id, name: d.name || doc.id });
       });
@@ -1353,7 +1420,8 @@
     });
   }
 
-  function applyRoster(players, teamName){
+  function applyRoster(players, teamName, teamId){
+    rosterTeamId = teamId || '';
     athletes = players.map(function(p){ return newAthlete({ playerId: p.id, name: p.name, team: teamName }); });
     if(!athletes.length) athletes.push(newAthlete({ team: teamName }));
     $('gTeam').value = teamName || '';
@@ -1373,7 +1441,7 @@
     $('teamLoadStatus').textContent = 'Lade Spieler …';
 
     Promise.all([
-      fbDb.collection('players').where('teamIds','array-contains',teamId).get(),
+      fbDb.collection('players').where('teamIds','array-contains',teamId).get().catch(function(){ toast('Achtung: Spieler aus Zweitmannschaften konnten nicht geladen werden.'); return []; }), // Zweitmannschaft
       fbDb.collection('players').where('teamId','==',teamId).get()
     ]).then(function(res){
       var byId = {};
@@ -1390,7 +1458,7 @@
 
       if(!players.length){ $('teamLoadStatus').textContent = 'Keine aktiven Spieler in diesem Team gefunden.'; btn.disabled = false; return; }
 
-      function go(){ applyRoster(players, teamName); btn.disabled = false; }
+      function go(){ applyRoster(players, teamName, teamId); btn.disabled = false; }
       var hasData = athletes.some(function(a){ return (a.name && a.name.trim()) || a.value !== START || a.finished || a.aborted; });
       if(hasData){
         doubleConfirm({
@@ -1408,6 +1476,7 @@
   // ---- Zurücksetzen (auf 0 / neuer Test) ----
   function resetApp(){
     if(sess) leaveSession(true);
+    rosterTeamId = '';
     athletes = [];
     for(var i=0;i<5;i++){ athletes.push(newAthlete()); }
     lead = ''; helpers = '';
@@ -1464,7 +1533,7 @@
     var m = meta();
     var rec = {
       title: '20m Shuttle Beep Run Test',
-      team: m.team || '', teamId: (sess && sess.teamId) || $('teamSel').value || '',
+      team: m.team || '', teamId: curTeamId(),
       date: m.date || '', dateISO: $('gDate').value || '', time: m.time || '',
       temp: m.temp || '', notes: m.notes || '',
       lead: lead, helpers: helpers,
@@ -1474,6 +1543,8 @@
       }),
       savedAt: new Date().toISOString()
     };
+
+    if(fbDb && !rec.teamId){ $('saveStatus').textContent = 'Bitte zuerst oben eine Mannschaft wählen, sonst kann nicht gespeichert werden.'; return; }
 
     var ok = $('saveOk');
     ok.disabled = true; ok.textContent = 'Speichert …';
@@ -1555,7 +1626,7 @@
     var body = $('archiveList');
     if(!fbDb){ body.innerHTML = '<div class="hint" style="text-align:left;">Firestore nicht verfügbar — Archiv kann nicht geladen werden.</div>'; return; }
     body.innerHTML = '<div class="hint" style="text-align:left;">Lade gespeicherte Tests …</div>';
-    fbDb.collection('beeptests').orderBy('savedAt','desc').limit(100).get()
+    (btAcc.admin ? fbDb.collection('beeptests').orderBy('savedAt','desc').limit(100) : byTeam('beeptests')).get()
       .then(function(qs){
         archiveRecords = [];
         qs.forEach(function(doc){
@@ -1563,6 +1634,7 @@
           if(d && d._verify) return; // Verify-Testdocs ignorieren
           d._id = doc.id; archiveRecords.push(d);
         });
+        archiveRecords.sort(function(p, q){ return String(q.savedAt || '').localeCompare(String(p.savedAt || '')); });
         renderArchive();
       })
       .catch(function(e){
@@ -1769,7 +1841,7 @@
     if(!withId.length){ cb(R); return; }
     var pending = withId.length;
     withId.forEach(function(a){
-      fbDb.collection('beepResults').where('playerId','==',a.playerId).get()
+      byTeam('beepResults').where('playerId','==',a.playerId).get()
         .then(function(qs){
           var recs = []; qs.forEach(function(d){ var x = d.data(); if(x) recs.push(x); });
           recs.sort(function(p,q){ return String(q.savedAt||'').localeCompare(String(p.savedAt||'')); });
@@ -1786,7 +1858,7 @@
   function writeBeepResults(testId, rec){
     if(!fbDb) return Promise.resolve();
     var dISO = $('gDate').value || '';
-    var teamId = (sess && sess.teamId) || $('teamSel').value || '';
+    var teamId = rec.teamId;
     var batch = fbDb.batch(), n = 0;
     athletes.forEach(function(a){
       if(!a.playerId) return;
@@ -1875,7 +1947,6 @@
     });
 
     doc.save(filename('pdf', R));
-    if(opts && opts.testId) uploadReportToDrive(R, doc, opts.testId);
   }
 
   function drawPlayerPage(doc, R, a, pw, ph, ML){
@@ -1961,24 +2032,6 @@
     setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
   }
 
-  // ---- Report-PDF zusätzlich nach Google Drive (Apps-Script-Endpoint, fire-and-forget) ----
-  function uploadReportToDrive(R, doc, testId){
-    if(!BEEP_REPORT_URL) return; // erst nach Deploy des Apps-Scripts aktiv
-    try {
-      var uri = doc.output('datauristring');
-      var b64 = uri.substring(uri.indexOf(',') + 1);
-      var base = (filename('', R) || 'beeptest.').replace(/\.$/, '');
-      var body = JSON.stringify({
-        token: BEEP_REPORT_TOKEN, testId: testId || '',
-        team: R.team || '', date: R.date || '', filenameBase: base, pdfBase64: b64
-      });
-      fetch(BEEP_REPORT_URL, { method:'POST', mode:'no-cors',
-        headers:{'Content-Type':'text/plain;charset=utf-8'}, body: body })
-        .then(function(){ if(typeof toast === 'function') toast('Report an Drive gesendet.'); })
-        .catch(function(){ /* offline/Fehler: lokaler PDF-Download bleibt bestehen */ });
-    } catch(e){ /* Upload darf das Speichern nie blockieren */ }
-  }
-
   // ---- Logo für PDF (schwarz) als base64 vorladen ----
   var logoData = null;
   (function loadLogo(){
@@ -2040,8 +2093,7 @@
   $('addBtn').addEventListener('click', addAthlete);
   $('reorderBtn').addEventListener('click', toggleSortMode);
   $('loadTeamBtn').addEventListener('click', loadTeamRoster);
-  fbLoadTeams();
-  loadOpenSessions();
+  initLogin();
 
   // Gemeinsame Testung (Sitzung)
   $('startSessBtn').addEventListener('click', function(){ openSessModal('start'); });
