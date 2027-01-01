@@ -1,5 +1,5 @@
 rules_version = '2';
-// Zugriffsregeln Bear Performance – Stand 29.12.2026, passend zu Team-App v11.0 und Beep-Test v1.20.
+// Zugriffsregeln Bear Performance – Stand 01.01.2027, passend zu Team-App v11.1 und Beep-Test v1.20.
 //
 // Grundsatz: Alles ist gesperrt, außer es ist hier ausdrücklich erlaubt.
 // Rechte stehen nur in access/{uid} und werden nur von einem Admin geschrieben:
@@ -21,23 +21,20 @@ service cloud.firestore {
     // Hauptmannschaft des Spielers, wie sie NACH diesem Schreibvorgang ist
     function teamAfter(pid) { return getAfter(/databases/$(database)/documents/players/$(pid)).data.teamId; }
     function med()      { return acc().medical == true; }
-    // Ohne Medizin-Recht: Notizen nur anhängen, vorhandene bleiben
-    function keeps(f)   { return request.resource.data.get(f, []).hasAll(resource.data.get(f, [])); }
     function safeText(s, n) { return s is string && s.size() <= n && s.matches('^[^<>&"]*$'); }
 
     // Diese Felder gehören nach playerHealth und dürfen nicht mehr in players stehen
     function noHealth(d) {
       return !d.keys().hasAny(['height', 'heightDate', 'weight', 'weightDate', 'prevHeight', 'prevHeightDate',
           'growthVel', 'growthStatus', 'growthFromOld', 'phvAuto', 'phvCritical', 'phvLog', 'dataNote', 'notes',
-          'importNoteArchive', 'checks', 'checksLog', 'longStatusNote', 'longStatusDecision', 'longStatusTrainerNotes'])
+          'importNoteArchive', 'checks', 'checksLog', 'longStatusNote', 'longStatusDecision'])
         && !(d.get('longStatus', '') in ['injury', 'ill']);
     }
 
     function healthOnly(d) {
       return d.keys().hasOnly(['teamId', 'longStatus', 'longStatusSince', 'height', 'heightDate', 'weight', 'weightDate',
           'prevHeight', 'prevHeightDate', 'growthVel', 'growthStatus', 'growthFromOld', 'phvAuto', 'phvCritical', 'phvLog',
-          'dataNote', 'notes', 'importNoteArchive', 'checks', 'checksLog', 'longStatusNote', 'longStatusDecision',
-          'longStatusTrainerNotes']);
+          'dataNote', 'notes', 'importNoteArchive', 'checks', 'checksLog', 'longStatusNote', 'longStatusDecision']);
     }
     // Nur bekannte Felder, kein Freitext, kein Gesundheitsgrund
     function attOk(d) {
@@ -49,9 +46,37 @@ service cloud.firestore {
         && d.get('reason', '') in ['', 'Nicht verfügbar', 'Schule/Arbeit', 'Urlaub', 'Gesperrt', 'Zu spät'];
     }
     function attPriv(d) {
-      return d.keys().hasOnly(['reason', 'note', 'trainerNotes', 'playerRsvpReason', 'teamId', 'playerId', 'trainingId', 'date']);
+      return d.keys().hasOnly(['reason', 'note', 'playerRsvpReason', 'teamId', 'playerId', 'trainingId', 'date']);
     }
     function trainingGone(tid) { return !existsAfter(/databases/$(database)/documents/trainings/$(tid)); }
+    // Meldung eines Trainers: Absender und Zeit setzt die Datenbank fest, nur bekannte Felder
+    function reportOk(d) {
+      return d.keys().hasOnly(['kind', 'playerId', 'trainingId', 'teamId', 'date', 'reason', 'note',
+          'longStatus', 'since', 'decision', 'byId', 'by', 'at'])
+        && d.byId == acc().coachId && d.at == request.time
+        && d.playerId is string && d.get('note', '') is string && d.get('note', '').size() <= 2000
+        && safeText(d.get('by', ''), 6) && safeText(d.get('date', ''), 10);
+    }
+    function attReport(d) {
+      return d.kind == 'att' && !d.keys().hasAny(['longStatus', 'since', 'decision'])
+        && d.get('reason', '') in ['', 'Verletzung', 'Krank', 'Privat', 'Andere']
+        && d.teamId == getAfter(/databases/$(database)/documents/trainings/$(d.trainingId)).data.teamId;
+    }
+    // Einen Langzeit-Status meldet man nur zusammen mit dem Wechsel in players; läuft schon einer, geht nur eine Notiz
+    function lsReport(d) {
+      return d.kind == 'ls' && !d.keys().hasAny(['trainingId', 'date', 'reason'])
+        && d.teamId == teamAfter(d.playerId)
+        && (!d.keys().hasAny(['longStatus', 'since', 'decision'])
+            || (d.longStatus in ['vacation', 'absent', 'injury', 'ill'] && safeText(d.since, 10)
+                && d.get('decision', '') in ['', 'coach', 'physio', 'doctor']
+                && get(/databases/$(database)/documents/players/$(d.playerId)).data.get('longStatus', '') != 'absent'
+                && getAfter(/databases/$(database)/documents/players/$(d.playerId)).data.get('longStatusSince', '') == d.since));
+    }
+    // Felder eines Spielers, die ein Trainer anlegen oder ändern darf
+    function coachFields() {
+      return ['name', 'birthdate', 'birthdateUncertain', 'trikot', 'category', 'loaned', 'skills', 'skillsLog',
+          'longStatus', 'longStatusSince', 'longStatusEndDate'];
+    }
     function trainingOk(d) {
       return d.date is string && d.startTime is string && d.type is string;
     }
@@ -85,10 +110,11 @@ service cloud.firestore {
       allow read: if isCoach() && resource.data.teamIds.hasAny(acc().teamIds);
       allow create: if coachOf(request.resource.data.teamId)
                     && request.resource.data.teamIds == [request.resource.data.teamId]
+                    && request.resource.data.keys().hasOnly(coachFields().concat(['teamId', 'teamIds']))
                     && noHealth(request.resource.data);
       // Mannschaft und Archivierung ändert nur der Admin
       allow update: if (coachOf(resource.data.teamId) || (isCoach() && resource.data.teamIds.hasAny(acc().teamIds)))
-                    && !changed().hasAny(['teamId', 'teamIds', 'teamSince', 'teamMoves', 'teamHistory', 'status'])
+                    && changed().hasOnly(coachFields())
                     && noHealth(request.resource.data)
                     // „Nicht verfügbar" kann eine Verletzung sein: ändern oder aufheben nur mit Medizin-Recht
                     && (med() || resource.data.get('longStatus', '') != 'absent'
@@ -97,20 +123,27 @@ service cloud.firestore {
       allow create, update: if isAdmin() && noHealth(request.resource.data);
     }
 
-    // Größe, Gewicht, Wachstum, Hinweise, wahrer Grund eines Langzeit-Status
+    // Größe, Gewicht, Wachstum, Hinweise, wahrer Grund eines Langzeit-Status: ohne Medizin-Recht gar kein Zugriff.
+    // Schon eine erlaubte oder abgelehnte Änderung würde sonst verraten, welcher Wert dort steht.
     match /playerHealth/{pid} {
       allow read: if medOf(resource.data.teamId);
-      allow create: if coachOf(request.resource.data.teamId) && request.resource.data.teamId == teamAfter(pid)
-                    && healthOnly(request.resource.data)
-                    && (med() || request.resource.data.keys().hasOnly(
-                        ['longStatus', 'longStatusSince', 'longStatusDecision', 'longStatusTrainerNotes', 'teamId']));
-      // Ohne Medizin-Recht: neuen Status melden ja; lesen, laufenden Status ändern oder Notizen ersetzen nein
-      allow update: if coachOf(resource.data.teamId) && request.resource.data.teamId == resource.data.teamId
-                    && healthOnly(request.resource.data)
-                    && (med() || (keeps('longStatusTrainerNotes') && changed().hasOnly(
-                        resource.data.get('longStatus', '') in ['injury', 'ill', 'absent'] ? ['longStatusTrainerNotes']
-                        : ['longStatus', 'longStatusSince', 'longStatusDecision', 'longStatusTrainerNotes'])));
+      allow create: if medOf(request.resource.data.teamId) && request.resource.data.teamId == teamAfter(pid)
+                    && healthOnly(request.resource.data);
+      allow update: if medOf(resource.data.teamId) && request.resource.data.teamId == resource.data.teamId
+                    && healthOnly(request.resource.data);
       allow read, write: if isAdmin();
+    }
+
+    // Meldungen der Trainer ohne Medizin-Recht (Grund, Notiz, Langzeit-Status): nur anlegen, nie lesen oder ändern.
+    // Wer das Medizin-Recht hat, liest sie und löscht sie, sobald er sie in den geschützten Eintrag übernommen hat.
+    match /reports/{id} {
+      allow create: if coachOf(request.resource.data.teamId) && reportOk(request.resource.data)
+                    && (attReport(request.resource.data) || lsReport(request.resource.data));
+      allow read: if medOf(resource.data.teamId);
+      // resource == null: Ein anderer Medizin-Trainer hat die Meldung schon übernommen
+      allow delete: if isCoach() && med() && (resource == null || coachOf(resource.data.teamId));
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin() && changed().hasOnly(['teamId']);
     }
 
     match /trainings/{id} {
@@ -133,17 +166,15 @@ service cloud.firestore {
       allow create, update: if isAdmin() && attOk(request.resource.data);
     }
 
-    // Geschützte Gründe und alle Notizen zu Abwesenheiten: melden darf jeder Trainer der Mannschaft, lesen nur mit Medizin-Recht
+    // Geschützte Gründe und Notizen zu Abwesenheiten: nur mit Medizin-Recht, auch zum Schreiben
     match /attendanceHealth/{id} {
       allow read: if medOf(resource.data.teamId);
-      allow create: if coachOf(request.resource.data.teamId) && attPriv(request.resource.data)
+      allow create: if medOf(request.resource.data.teamId) && attPriv(request.resource.data)
                     && request.resource.data.teamId == getAfter(/databases/$(database)/documents/attendance/$(id)).data.teamId;
-      allow update: if coachOf(resource.data.teamId) && request.resource.data.teamId == resource.data.teamId
-                    && attPriv(request.resource.data)
-                    && (med() || (keeps('trainerNotes') && changed().hasOnly(['reason', 'trainerNotes', 'date'])));
+      allow update: if medOf(resource.data.teamId) && request.resource.data.teamId == resource.data.teamId
+                    && attPriv(request.resource.data);
       // resource == null: Aufräumen, wenn es keinen geschützten Eintrag gibt
-      allow delete: if isCoach() && (resource == null
-                    || (coachOf(resource.data.teamId) && (med() || trainingGone(resource.data.trainingId))));
+      allow delete: if isCoach() && med() && (resource == null || coachOf(resource.data.teamId));
       allow read, write: if isAdmin();
     }
 
